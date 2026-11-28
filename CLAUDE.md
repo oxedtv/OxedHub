@@ -10,6 +10,12 @@ error window, and the line numbers in that report are the fastest way in.
 
 ## Ground rules
 
+- **Never mention Claude** (or any AI tool) anywhere: not in code, comments,
+  the What's New notes, commit messages, tags or the repo. No Co-Authored-By
+  lines.
+- Every release note says which client it is for: the third field of a
+  `WhatsNew.RELEASES` line is `"midnight"`, `"forever"` or `"both"`.
+
 - Load order is `OxedHub.toc`, top to bottom. A new file does nothing until it
   is listed there. `Core\Loader.lua` must stay first.
 - A file that throws while loading takes **every file listed after it** down
@@ -149,6 +155,14 @@ UIParent child named `OxedHub*` / `OxedRing*` / `OxMythicLooter*` / `MemedOn*`
 (except Escape-closable windows in `UISpecialFrames`), and shows them again
 afterwards. An **unnamed** on-screen frame is invisible to it: pass it to
 `OxedHub:HideInPetBattle(frame)` right after `CreateFrame`.
+
+### Windows carry a small "OxedHub" signature
+
+`Core\Signature.lua` puts a grey "OxedHub" under the bottom-right corner of
+OxedHub's windows. Options windows get it from `CreateOptionsWindow`; named
+`OxedHub*` / `OxMythicLooter*` windows (big enough, with a background) get it
+from a sweep out of combat. An **unnamed** window needs
+`OxedHub:Sign(frame)` after `CreateFrame`. Bars and icons are left alone.
 
 ### Never put a table in a module's DEFAULTS
 
@@ -389,7 +403,10 @@ scope takes down every file after it, on that client only.
 A module that makes no sense off the main game goes in `MAINLINE_ONLY` in
 `Core\ModuleAPI.lua`. That stops registration only: anything starting itself at
 load (XML frames, event frames) also needs `OxedHub.IsMainline`, as
-MythicLooter's `ui\bootstrap.lua` does.
+MythicLooter's `ui\bootstrap.lua` does. A Forever-only module goes in
+`FOREVER_ONLY` beside it. Those two lists (or `client = "midnight"/"forever"`
+in the Register table) are what put the MIDNIGHT / FOREVER tag on the module
+card (`ModuleAPI:GetClient`). Modules for both clients get no tag.
 
 The four media packs (`OxedHub_GamingPack`, `_MemePack`, `_SoundsPack`,
 `_AnimationsPack`) are junctioned into Forever the same way and list 16001 in

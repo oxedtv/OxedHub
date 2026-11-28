@@ -70,6 +70,15 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.4.84",
+        lines = {
+            { "NEW", "Instance Difficulty module: at a dungeon or raid entrance, a bar picks the difficulty and shows the bosses killed on each; on entering, the difficulty and lockout show.", "midnight" },
+            { "NEW", "Auto Queue: a ring round the queue eye fills as the group is found, with the time waited against the average under it.", "midnight" },
+            { "NEW", "Quality of Life module: Handy Lockpick, right-click a lockbox in your bags to pick it (rogues, mechagnomes).", "both" },
+            { "NEW", "Quest Mobs: \"+2\" on a nameplate when party members still need that mob, or a person icon when only they do.", "both" },
+        },
+    },
+    {
         version = "2.4.83",
         lines = {
             { "CHANGED", "Context Menu Links: \"Copy link\" sits under an OxedHub heading in the right-click menu.", "midnight" },

@@ -13,6 +13,8 @@
 --   * The listing tooltip gets back the "created ... ago" line, and your
 --     sign-up note is kept from one application to the next.
 --   * Hovering the queue eye lists every dungeon and group you are queued for.
+--   * Midnight: a ring round the queue eye fills as the group is found, with
+--     the time waited against the average under it.
 --   * A role bar above the Group Finder window picks the roles to queue as
 --     (several at once, or not your spec's). Roles are saved per character.
 --
@@ -61,6 +63,8 @@ local DEFAULTS = {
     listWidth      = 310,
     listRows       = 12,     -- rows before "and N more"
     listDetails    = true,   -- the grey third line of each row
+    eyeProgress    = true,   -- Midnight: a ring round the eye fills as the group is found
+    eyeWait        = true,   -- Midnight: "waited / average" under the eye
     -- UI state, not options
     roleBarHidden  = false,
     tutorialSeen   = false,
@@ -1396,6 +1400,184 @@ local function HookEyeTooltip()
     button:HookScript("OnLeave", HideQueuePanel)
 end
 
+-- ── Progress on the queue eye (Midnight) ────────────────────────────────────
+-- A ring round the eye fills as the Dungeon Finder group is found, and a
+-- line under it reads "time waited / average wait", red once past it.
+--
+-- ⚠ The ring is a Cooldown swipe, frozen with Pause() at the fraction found
+--   (or, where Pause is missing, a duration so long it does not move). It is
+--   a child of the eye, one frame level under it, so it moves and scales
+--   with the eye and the eye itself covers its middle.
+-- ⚠ Queue figures are read through Plain(): a secret one keeps the last
+--   figures shown.
+
+local eyeRing                  -- frame, built on first use
+local eyeRingTicker
+local RING_SPAN = 100000       -- seconds of the frozen swipe
+local LFG_CATEGORIES = { 1, 3 }   -- Dungeon Finder, Raid Finder
+local RING_MASK = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask"
+
+local function Clock(seconds)
+    seconds = math.max(0, math.floor(seconds or 0))
+    if seconds >= 3600 then
+        return ("%d:%02d:%02d"):format(math.floor(seconds / 3600), math.floor(seconds % 3600 / 60), seconds % 60)
+    end
+    return ("%d:%02d"):format(math.floor(seconds / 60), seconds % 60)
+end
+
+-- Share of the group found, 0..1. With every role open, tanks, healers and
+-- damage each count for a third, so one tank weighs as much as three damage.
+local function FoundShare(tankNeeds, healerNeeds, dpsNeeds, totalTanks, totalHealers, totalDPS)
+    local total = totalTanks + totalHealers + totalDPS
+    if total <= 1 then return 1 end
+    local share
+    if totalTanks > 0 and totalHealers > 0 and totalDPS > 0 then
+        share = ((totalTanks - tankNeeds) / totalTanks
+            + (totalHealers - healerNeeds) / totalHealers
+            + (totalDPS - dpsNeeds) / totalDPS) / 3
+    else
+        share = 1 - (tankNeeds + healerNeeds + dpsNeeds) / total
+    end
+    return math.max(0, math.min(1, share))
+end
+
+-- share (or nil for no ring), when the queue began, the average wait.
+local function ReadQueueProgress()
+    if GetLFGQueueStats then
+        for _, category in ipairs(LFG_CATEGORIES) do
+            local r = { pcall(GetLFGQueueStats, category) }
+            if r[1] and Plain(r[19]) then   -- activeID
+                local tankNeeds, healerNeeds, dpsNeeds = Plain(r[4]), Plain(r[5]), Plain(r[6])
+                local totalTanks, totalHealers, totalDPS = Plain(r[7]), Plain(r[8]), Plain(r[9])
+                local myWait, queuedTime = Plain(r[17]), Plain(r[18])
+                local share
+                if type(tankNeeds) == "number" and type(healerNeeds) == "number" and type(dpsNeeds) == "number"
+                    and type(totalTanks) == "number" and type(totalHealers) == "number" and type(totalDPS) == "number" then
+                    share = FoundShare(tankNeeds, healerNeeds, dpsNeeds, totalTanks, totalHealers, totalDPS)
+                end
+                if type(myWait) ~= "number" or myWait <= 0 then myWait = nil end
+                if type(queuedTime) ~= "number" then queuedTime = nil end
+                if share or queuedTime then return true, share, queuedTime, myWait end
+            end
+        end
+    end
+    -- PvP: no group to fill, only the wait.
+    if GetMaxBattlefieldID and GetBattlefieldStatus then
+        for i = 1, (Plain(GetMaxBattlefieldID()) or 0) do
+            local ok, status = pcall(GetBattlefieldStatus, i)
+            if ok and Plain(status) == "queued" then
+                local waited = GetBattlefieldTimeWaited and Plain(GetBattlefieldTimeWaited(i))
+                local estimate = GetBattlefieldEstimatedWaitTime and Plain(GetBattlefieldEstimatedWaitTime(i))
+                local started = type(waited) == "number" and GetTime() - waited / 1000 or nil
+                local average = type(estimate) == "number" and estimate > 0 and estimate / 1000 or nil
+                return true, nil, started, average
+            end
+        end
+    end
+    return false
+end
+
+local function BuildEyeRing(eye)
+    local f = CreateFrame("Frame", nil, eye)
+    f:SetPoint("CENTER", eye, "CENTER", 0, 0)
+    f:SetSize(eye:GetWidth() * 1.22, eye:GetHeight() * 1.22)
+
+    local back = f:CreateTexture(nil, "BACKGROUND")
+    back:SetAllPoints()
+    back:SetColorTexture(0, 0, 0, 0.55)
+    local mask = f:CreateMaskTexture()
+    mask:SetAllPoints()
+    mask:SetTexture(RING_MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    back:AddMaskTexture(mask)
+
+    local cd = CreateFrame("Cooldown", nil, f, "CooldownFrameTemplate")
+    cd:SetAllPoints()
+    cd:SetSwipeTexture(RING_MASK)
+    cd:SetSwipeColor(0.2, 1, 0.3, 0.85)
+    cd:SetDrawEdge(false)
+    cd:SetDrawBling(false)
+    cd:SetReverse(true)            -- the swipe covers the part found
+    cd:SetHideCountdownNumbers(true)
+    if cd.SetUseCircularEdge then cd:SetUseCircularEdge(true) end
+    cd.noCooldownCount = true      -- OmniCC and friends: no numbers here
+    f.cd = cd
+
+    local text = f:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+    text:SetPoint("TOP", eye, "BOTTOM", 0, 2)
+    f.text = text
+    f:Hide()
+    return f
+end
+
+local function SetRing(share)
+    local cd = eyeRing.cd
+    if not share then cd:Hide() return end
+    cd:Show()
+    if share <= 0.01 then
+        cd:Clear()
+        return
+    end
+    if cd.Resume then pcall(cd.Resume, cd) end
+    cd:SetCooldown(GetTime() - share * RING_SPAN, RING_SPAN)
+    if cd.Pause then pcall(cd.Pause, cd) end
+end
+
+local function UpdateWaitText()
+    if not eyeRing then return end
+    local started, average = eyeRing.started, eyeRing.average
+    if not (started and Active("eyeWait")) then
+        eyeRing.text:SetText("")
+        return
+    end
+    local waited = GetTime() - started
+    if average then
+        eyeRing.text:SetText(Clock(waited) .. " / " .. Clock(average))
+        if waited > average then
+            eyeRing.text:SetTextColor(1, 0.25, 0.25)
+        else
+            eyeRing.text:SetTextColor(0.85, 0.85, 0.85)
+        end
+    else
+        eyeRing.text:SetText(Clock(waited))
+        eyeRing.text:SetTextColor(0.85, 0.85, 0.85)
+    end
+end
+
+local function HideEyeProgress()
+    if eyeRingTicker then eyeRingTicker:Cancel() eyeRingTicker = nil end
+    if eyeRing then eyeRing:Hide() end
+end
+
+local function UpdateEyeProgress()
+    if not OxedHub.IsMainline or not (Active("eyeProgress") or Active("eyeWait")) then
+        HideEyeProgress()
+        return
+    end
+    local eye = GetQueueEyeButton()
+    if not eye then return end
+    local queued, share, started, average = ReadQueueProgress()
+    if not queued then
+        HideEyeProgress()
+        return
+    end
+    if not eyeRing then eyeRing = BuildEyeRing(eye) end
+    eyeRing:SetFrameLevel(math.max(0, eye:GetFrameLevel() - 1))
+    -- Only replace what read plain; a secret read keeps the last figures.
+    if share ~= nil or started ~= nil then
+        eyeRing.started, eyeRing.average = started, average
+        eyeRing.share = share
+    end
+    SetRing(Active("eyeProgress") and eyeRing.share or nil)
+    eyeRing:Show()
+    UpdateWaitText()
+    if Active("eyeWait") and not eyeRingTicker then
+        eyeRingTicker = C_Timer.NewTicker(1, UpdateWaitText)
+    elseif not Active("eyeWait") and eyeRingTicker then
+        eyeRingTicker:Cancel()
+        eyeRingTicker = nil
+    end
+end
+
 -- ── Events ──────────────────────────────────────────────────────────────────
 
 local function Setup()
@@ -1403,6 +1585,7 @@ local function Setup()
     BuildRoleBar()
     HookEyeTooltip()
     RequestPinnedRefresh()
+    UpdateEyeProgress()
     if Active("movableEye") then
         SetupEyeButton()
         RestoreEyePosition()
@@ -1434,6 +1617,7 @@ watcher:SetScript("OnEvent", function(_, event, arg1, arg2)
     elseif event == "LFG_UPDATE" or event == "LFG_QUEUE_STATUS_UPDATE" or event == "UPDATE_BATTLEFIELD_STATUS"
         or event == "LFG_LIST_ACTIVE_ENTRY_UPDATE" or event == "LFG_LIST_APPLICANT_LIST_UPDATED" then
         RequestPinnedRefresh()
+        UpdateEyeProgress()
     elseif event == "PLAYER_REGEN_ENABLED" then
         if pendingEyeRestore then
             pendingEyeRestore = false
@@ -1476,6 +1660,7 @@ local function Stop()
     if tutorial then tutorial:Hide() end
     eyeTestMode = false
     UpdateEyeAppearance()
+    HideEyeProgress()
     queueOwner = nil
     queuePreview = false
     if queuePanel then queuePanel:Hide() end
@@ -1553,7 +1738,7 @@ local function ShowListOptions()
     local API = OxedHub.ModuleAPI
     if not API or not settings then return end
     if not listOptionsWindow then
-        local o = API:CreateOptionsWindow("Queue List", 420, 400)
+        local o = API:CreateOptionsWindow("Queue List", 420, 520)
         local function Refresh() UpdatePinnedList() if queuePanel and queuePanel:IsShown() then ApplyQueueLook() FillQueuePanel() end end
         o:AddCheckbox(settings, "listLocked", "Lock the list", "Locked, its header no longer drags it. Preview still can.", Refresh)
         o:AddCheckbox(settings, "listDetails", "Show the details line", "Time waited, estimate, who is missing, expiry.", Refresh)
@@ -1561,6 +1746,12 @@ local function ShowListOptions()
         o:AddSlider(settings, "listAlpha", "Background opacity", 0, 1, 0.05, "%s: %.2f", Refresh)
         o:AddSlider(settings, "listWidth", "Width", 220, 480, 10, "%s: %d", Refresh)
         o:AddSlider(settings, "listRows", "Rows shown", 3, 12, 1, "%s: %d", Refresh)
+        if OxedHub.IsMainline then
+            o:AddCheckbox(settings, "eyeProgress", "Ring on the eye: how much of the group is found",
+                "Dungeon and Raid Finder. Tanks, healers and damage each count for a third.", UpdateEyeProgress)
+            o:AddCheckbox(settings, "eyeWait", "Time waited and the average under the eye",
+                "Turns red once you have waited longer than the average.", UpdateEyeProgress)
+        end
 
         local reset = CreateFrame("Button", nil, o, "UIPanelButtonTemplate")
         reset:SetSize(160, 24)
@@ -1719,8 +1910,8 @@ loginFrame:SetScript("OnEvent", function(self)
     OxedHub.ModuleAPI:Register({
         id       = "autoqueue",
         name     = "Auto Queue",
-        version  = "1.3.4",
-        updated  = 20261115.3,  -- pinned queue list refills only as often as its times change
+        version  = "1.4.0",
+        updated  = 20261128,    -- Midnight: progress ring and wait vs average on the queue eye
         author   = "Oxed",
         category = "groups",
         keywords = { "queue", "lfg", "group finder", "role check", "ready check", "dungeon", "apply", "sign up", "eye", "movable eye" },

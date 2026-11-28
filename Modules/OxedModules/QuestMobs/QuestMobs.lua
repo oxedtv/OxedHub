@@ -37,6 +37,7 @@ local DEFAULTS = {
     showTitle     = false,   -- the quest's name above the badge
     barTint       = false,   -- our own colour laid over the health bar
     hideInInstances = true,  -- nothing in dungeons and raids
+    showParty     = true,    -- "+2" / a party icon when group members still need the mob
     doneSound     = "None",  -- played when an objective is finished
     minimapButton = true,
     -- killColour, lootColour and barColour are tables, made at login
@@ -47,6 +48,7 @@ local DONE_REFIRE = 1.5      -- two objectives finished by one kill are one soun
 
 local KILL_ICON = "Interface\\GossipFrame\\AvailableQuestIcon"
 local LOOT_ICON = "Interface\\Buttons\\Button-Backpack-Up"
+local PARTY_ICON = "Interface\\FriendsFrame\\UI-Toast-FriendOnlineIcon"   -- only a party member needs it
 local REFRESH_DELAY = 0.3    -- quest events come in bursts; one pass serves them all
 local SETTLE_DELAY = 0.6     -- a new plate's tooltip data can arrive a moment late
 local RECHECK = 2            -- and sometimes later still: every plate is looked at again this often
@@ -212,6 +214,8 @@ local function ReadObjectives(unit)
     if IsSecret(mobName) or type(mobName) ~= "string" or mobName == "" then mobName = nil end
 
     local mine = true
+    local owner                  -- the party member the next objectives belong to
+    local others = {}            -- [name] = true: party members still needing the mob
     local found = false
     local title
     for _, line in ipairs(lines) do
@@ -219,6 +223,16 @@ local function ReadObjectives(unit)
             title = line.text
         elseif line.kind == "player" then
             mine = (me ~= nil and line.text == me)
+            owner = (not mine) and line.text or nil
+        elseif line.kind == "objective" and not mine then
+            if owner and not line.completed then
+                local have, need = line.text:match("(%d+)%s*/%s*(%d+)")
+                have, need = tonumber(have), tonumber(need)
+                local percent = tonumber(line.text:match("(%d+)%%"))
+                if (have and need and have < need) or (not need and (not percent or percent < 100)) then
+                    others[owner] = true
+                end
+            end
         elseif line.kind == "objective" and mine then
             found = true
             if not line.completed then
@@ -244,7 +258,9 @@ local function ReadObjectives(unit)
             end
         end
     end
-    return found, list
+    local party = 0
+    for _ in pairs(others) do party = party + 1 end
+    return found, list, party
 end
 
 -- Every objective in the quest log and whether it is finished, or nil when
@@ -385,7 +401,11 @@ local function Style(badge)
     local first = entries[1]
     local loot = first and first.loot
 
-    icon:SetTexture((loot and settings.lootIcon) and LOOT_ICON or KILL_ICON)
+    if badge.partyOnly then
+        icon:SetTexture(PARTY_ICON)
+    else
+        icon:SetTexture((loot and settings.lootIcon) and LOOT_ICON or KILL_ICON)
+    end
     icon:SetSize(size, size)
     icon:ClearAllPoints()
     icon:SetPoint("LEFT", badge, "LEFT", 0, 0)
@@ -402,6 +422,10 @@ local function Style(badge)
             end
             if not settings.showAll and i == 1 then break end
         end
+    end
+    -- "+2": that many party members still need this mob.
+    if (badge.party or 0) > 0 then
+        parts[#parts + 1] = "|cff80ff80+" .. badge.party .. "|r"
     end
     text:SetText(table.concat(parts, "  "))
 
@@ -481,13 +505,22 @@ local function UpdateUnit(unit)
         return
     end
 
-    local ok, found, entries = pcall(ReadObjectives, unit)
+    local ok, found, entries, party = pcall(ReadObjectives, unit)
     if not ok then
         -- A secret got in the way: keep what is shown. A plate that shows
         -- nothing yet (the mob came into view mid-fight) gets the icon alone
         -- when the game says the mob belongs to a quest.
         if badges[unit] or not QuestTarget(unit) then return end
-        found, entries = false, {}
+        found, entries, party = false, {}, 0
+    end
+    if not settings.showParty or InInstance() then party = 0 end
+    party = party or 0
+
+    local partyOnly = false
+    if #entries == 0 and party > 0 then
+        -- Done with it yourself, but someone in the group still needs it.
+        entries = { { partyOnly = true } }
+        partyOnly = true
     end
 
     if #entries == 0 then
@@ -513,6 +546,8 @@ local function UpdateUnit(unit)
         badges[unit] = badge
     end
     badge.entries = entries
+    badge.party = party
+    badge.partyOnly = partyOnly
     -- Blizzard's bar or another nameplate addon's, whichever is on screen.
     local bar = OxedHub.VisiblePlateBar and OxedHub.VisiblePlateBar(plate) or nil
     badge.hasBar = bar ~= nil
@@ -587,7 +622,7 @@ end)
 
 local EVENTS = {
     "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "PLAYER_ENTERING_WORLD",
-    "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_REMOVED", "UNIT_QUEST_LOG_CHANGED",
+    "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_REMOVED", "UNIT_QUEST_LOG_CHANGED", "GROUP_ROSTER_UPDATE",
 }
 
 -- ── Options ─────────────────────────────────────────────────────────────────
@@ -622,6 +657,8 @@ local function ShowOptions()
         w:AddCheckbox(settings, "barTint", "Colour the health bar of quest mobs", nil, Restyle)
         w:AddColour(settings, "barColour", "Health bar colour", Restyle)
         w:AddSoundPicker(settings, "doneSound", "Sound when an objective is finished")
+        w:AddCheckbox(settings, "showParty", "Show when party members still need the mob",
+            "+2 after the progress; a person icon when only they still need it. Not in dungeons and raids.", RefreshAll)
         w:AddCheckbox(settings, "hideInInstances", "Hide in dungeons and raids", nil, RefreshAll)
         w:AddCheckbox(settings, "minimapButton", "Show minimap button", nil, function()
             local icon = MinimapIcon()
@@ -694,8 +731,8 @@ loginFrame:SetScript("OnEvent", function(self)
     OxedHub.ModuleAPI:Register({
         id       = "questmobs",
         name     = "Quest Mobs",
-        version  = "1.1.4",
-        updated  = 20261116.5,  -- no icon on the NPC a quest is handed in to; only on what you kill or loot
+        version  = "1.2.0",
+        updated  = 20261128,    -- shows when party members still need the mob
         added    = 20261110,
         author   = "Oxed",
         category = "quests",

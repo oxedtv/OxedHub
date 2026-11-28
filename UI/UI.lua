@@ -1385,12 +1385,12 @@ function UI:CreateDashboardTab()
     end)
 
     -- ───────────────────────────────────────────────────────────────
-    -- CARD 1: RELEASE NOTES (RELEASE 2.4.83)
+    -- CARD 1: RELEASE NOTES (RELEASE 2.4.84)
     -- ───────────────────────────────────────────────────────────────
     local relTitle = card1:CreateFontString(nil, "OVERLAY", "QuestFont_Shadow_Huge")
     relTitle:SetPoint("TOP", card1, "TOP", 0, -12)
     relTitle:SetTextColor(1, 0.82, 0, 1)
-    relTitle:SetText(L["RELEASE_TITLE"] or "Release 2.4.83")
+    relTitle:SetText(L["RELEASE_TITLE"] or "Release 2.4.84")
     local rName, rHeight, rFlags = relTitle:GetFont()
     if rName then relTitle:SetFont(OxedHub:GetFont(rName), rHeight * 1.1, rFlags) end
 
@@ -1472,10 +1472,10 @@ function UI:CreateDashboardTab()
     -- describing features that shipped many versions ago -- so an update
     -- looked like nothing had changed. Keep it to what is actually new.
     local relLines = {
-        L["•  New: Cooldown Pulse, Sound Muter and Train All (both clients)."],
-        L["•  New, Midnight only: Context Menu Links (Raider.IO, Logs)."],
-        L["•  Flight Timer knows routes before you fly them."],
-        L["•  A minimap button for every module, or all in one."],
+        L["•  New, Midnight only: Instance Difficulty at dungeon and raid entrances."],
+        L["•  New, Midnight only: group progress and wait time on the queue eye."],
+        L["•  New: Quality of Life with Handy Lockpick (both clients)."],
+        L["•  Quest Mobs shows when your party still needs a mob."],
         L["•  Leave feedback with the button on the first page."],
         L["•  Grab either pack from CurseForge:"],
     }
