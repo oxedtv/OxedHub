@@ -70,6 +70,19 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.4.85",
+        lines = {
+            { "NEW", "Quality of Life: Secrets, a checklist of secret mounts, pets, toys and puzzles; steps tick off by themselves and set map pins. /oxsecrets", "both" },
+            { "NEW", "Quality of Life: Map Player Ping, your arrow pulses when the world map opens or Alt is pressed.", "both" },
+            { "NEW", "Quality of Life: /way x y sets a map pin from chat, and a timed event's waypoint counts down.", "both" },
+            { "NEW", "Quality of Life: hide the talking head, the zone name or event toasts, and let toasts pass clicks through.", "both" },
+            { "CHANGED", "Quality of Life: options split into clear sections, with sounds, a lockbox highlight and a Secrets minimap button.", "both" },
+            { "NEW", "Mythic Journey: Push Planner, a target rating and the fewest keys to reach it, with region cutoffs. /mplan", "midnight" },
+            { "FIXED", "Flight Timer: a flight far shorter or longer than usual no longer changes the learned route time.", "both" },
+            { "FIXED", "Flight Timer: the flight time showed two or three times in the flight map tooltip; now once, and not at all where the game shows its own.", "both" },
+        },
+    },
+    {
         version = "2.4.84",
         lines = {
             { "NEW", "Instance Difficulty module: at a dungeon or raid entrance, a bar picks the difficulty and shows the bosses killed on each; on entering, the difficulty and lockout show.", "midnight" },

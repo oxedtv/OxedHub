@@ -11,6 +11,9 @@
 --     run history. Those have no date and no time; they are listed as
 --     "earlier this season" and never counted twice.
 --
+-- The Push Planner (MythicPlanner.lua) sits beside it: a target rating and
+-- the fewest keys that reach it. Button in the window, /mplan.
+--
 -- ⚠ Nothing here is guessed. A run is only written when the game said it
 --   finished; the rating is the game's own overall score.
 -- ⚠ Journey data is a table per character and season, built after binding,
@@ -525,6 +528,12 @@ local function BuildWindow()
     opt:SetText(L["Options"])
     opt:SetScript("OnClick", function() ShowOptions() end)
     if OxedHub.UI and OxedHub.UI.ApplyRedButtonStyle then OxedHub.UI:ApplyRedButtonStyle(opt) end
+    local plan = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    plan:SetSize(110, 22)
+    plan:SetPoint("RIGHT", opt, "LEFT", -6, 0)
+    plan:SetText(L["Push Planner"])
+    plan:SetScript("OnClick", function() if OxedHub.MythicPlanner then OxedHub.MythicPlanner:Toggle() end end)
+    if OxedHub.UI and OxedHub.UI.ApplyRedButtonStyle then OxedHub.UI:ApplyRedButtonStyle(plan) end
 
     f.summary = Text(f)
     f.summary:SetPoint("TOPLEFT", f.season, "BOTTOMLEFT", 0, -6)
@@ -598,7 +607,7 @@ ShowOptions = function()
     local API = OxedHub.ModuleAPI
     if not API or not settings then return end
     if not optionsWindow then
-        local w = API:CreateOptionsWindow("Mythic Journey", 440, 400)
+        local w = API:CreateOptionsWindow("Mythic Journey", 440, 540)
         optionsWindow = w
 
         local open = CreateFrame("Button", nil, w, "UIPanelButtonTemplate")
@@ -623,10 +632,29 @@ ShowOptions = function()
             local icon = MinimapIcon()
             if icon then icon:Apply(settings.enabled == true) end
         end)
+        local planBtn = CreateFrame("Button", nil, w, "UIPanelButtonTemplate")
+        planBtn:SetSize(170, 24)
+        planBtn:SetPoint("TOPLEFT", w, "TOPLEFT", 20, w.cursorY - 2)
+        planBtn:SetText(L["Open Push Planner"])
+        planBtn:SetScript("OnClick", function()
+            if running and OxedHub.MythicPlanner then OxedHub.MythicPlanner:Toggle() end
+        end)
+        if OxedHub.UI and OxedHub.UI.ApplyRedButtonStyle then OxedHub.UI:ApplyRedButtonStyle(planBtn) end
+        w.cursorY = w.cursorY - 34
+        w:AddNote("/mplan opens the Push Planner: a target rating and the fewest keys that reach it, with the region's top 40%, 25%, 10% and 1% as quick targets.")
         w:AddNote("/mjourney opens the journey. Keys from before the module was on are read once from the game's "
             .. "run history; those have no date or time.")
     end
     optionsWindow:Show()
+end
+
+SLASH_OXEDMPLAN1 = "/mplan"
+SlashCmdList.OXEDMPLAN = function()
+    if not running then
+        print(PREFIX .. L["switched off. Switch it on in OxedHub's Modules page first."])
+        return
+    end
+    if OxedHub.MythicPlanner then OxedHub.MythicPlanner:Toggle() end
 end
 
 SLASH_OXEDMJOURNEY1 = "/mjourney"
@@ -647,6 +675,7 @@ events:SetScript("OnEvent", function(_, event)
         C_Timer.After(3, function() if running then Catch() end end)
     elseif event == "CHALLENGE_MODE_MAPS_UPDATE" then
         if window and window:IsShown() then Refresh() end
+        if OxedHub.MythicPlanner then OxedHub.MythicPlanner:Refresh() end
     end
 end)
 
@@ -667,6 +696,7 @@ local function Stop()
     running = false
     events:UnregisterAllEvents()
     if window then window:Hide() end
+    if OxedHub.MythicPlanner then OxedHub.MythicPlanner:Hide() end
 end
 
 -- ── Login ───────────────────────────────────────────────────────────────────
@@ -700,16 +730,18 @@ loginFrame:SetScript("OnEvent", function(self)
     end
     if type(config.journeys) ~= "table" then config.journeys = {} end
     settings = config
+    if OxedHub.MythicPlanner then OxedHub.MythicPlanner:Bind(config) end
 
     if not OxedHub.ModuleAPI then return end
     OxedHub.ModuleAPI:Register({
         id       = "mythicjourney",
         name     = "Mythic Journey",
-        version  = "1.1.0",
-        updated  = 20261031.7,  -- MythicLooter look, Open button in options
+        version  = "1.2.0",
+        updated  = 20261129,    -- Push Planner: target rating and the fewest keys to reach it
         author   = "Oxed",
         category = "groups",
-        keywords = { "mythic", "m+", "keystone", "rating", "score", "season", "journey", "history", "milestone" },
+        keywords = { "mythic", "m+", "keystone", "rating", "score", "season", "journey", "history", "milestone",
+                     "push", "planner", "target", "cutoff" },
         desc     = "Your Mythic+ season as a story: rating over time, best keys, milestones and every run.",
         icon     = "Interface\\Icons\\INV_Relics_Hourglass",
         defaults = DEFAULTS,
@@ -720,6 +752,7 @@ loginFrame:SetScript("OnEvent", function(self)
         OnEnable = function(_, cfg)
             settings = cfg
             if type(settings.journeys) ~= "table" then settings.journeys = {} end
+            if OxedHub.MythicPlanner then OxedHub.MythicPlanner:Bind(settings) end
             local icon = MinimapIcon()
             if icon then icon:Apply(true) end
             Start()

@@ -77,9 +77,16 @@ local function KnownTime(from, to)
     return type(saved) == "number" and saved > 0 and saved or nil
 end
 
-local function Learn(from, to, seconds)
+-- expected: the time the bar counted down from, or nil on a first flight.
+local function Learn(from, to, seconds, expected)
     local key = RouteKey(from, to)
-    if not key or seconds < 3 or seconds > 60 * 20 then return end
+    if not key or seconds < 10 or seconds > 60 * 20 then return end
+    -- Far off what the route usually takes: an interrupted flight or a
+    -- wrong guess at where it started, not a time to learn.
+    if type(expected) == "number" and expected > 0
+        and (seconds < expected * 0.5 or seconds > expected * 2) then
+        return
+    end
 
     -- Averaged with what was there, so one flight that hit a loading screen
     -- does not become the route's time for good.
@@ -313,7 +320,7 @@ local function Stop(landed)
     local taken = GetTime() - flight.startedAt
     flight.active = false
 
-    if landed and flight.from and flight.to then Learn(flight.from, flight.to, taken) end
+    if landed and flight.from and flight.to then Learn(flight.from, flight.to, taken, flight.total) end
     if bar then bar:Hide() end
     watcher:SetScript("OnUpdate", nil)
 end
@@ -462,6 +469,33 @@ local function InstallHooks()
                 local okCost, c = pcall(TaxiNodeCost, slot)
                 if okCost and type(c) == "number" and c > 0 then cost = c end
             end
+            -- ⚠ The game (and other addons) call Show again after adding
+            -- their own lines, and this hook runs each time: our lines went
+            -- in twice. Look at what the tooltip already says first. Where
+            -- the game shows the flight time itself (WoW Forever does), ours
+            -- is left out.
+            if time then
+                local clock = Clock(time)
+                for i = 2, self:NumLines() do
+                    local region = _G["GameTooltipTextLeft" .. i]
+                    local line = region and region:GetText()
+                    if type(line) == "string" and not IsSecret(line)
+                        and (line:find(L["Duration: "], 1, true) or line:find(clock, 1, true)) then
+                        time = nil
+                        break
+                    end
+                end
+            end
+            if cost then
+                for i = 2, self:NumLines() do
+                    local region = _G["GameTooltipTextLeft" .. i]
+                    local line = region and region:GetText()
+                    if type(line) == "string" and not IsSecret(line) and line:find(L["Cost: "], 1, true) then
+                        cost = nil
+                        break
+                    end
+                end
+            end
             if time or cost then
                 addingTooltip = true
                 if time then self:AddLine(L["Duration: "] .. Clock(time), 1, 1, 1) end
@@ -475,8 +509,16 @@ local function InstallHooks()
             if addingTooltip then return end
             if not settings or settings.enabled == false then return end
             if self.IsForbidden and self:IsForbidden() then return end
-            local ok = pcall(AddFlightLine, self)
-            if not ok then addingTooltip = false end
+            -- Next frame, once the game has added its own lines (WoW Forever
+            -- adds a flight time of its own after the first Show), so ours can
+            -- see them and not repeat them.
+            local owner = self:GetOwner()
+            C_Timer.After(0, function()
+                if not self:IsShown() or self:GetOwner() ~= owner then return end
+                if self.IsForbidden and self:IsForbidden() then return end
+                local ok = pcall(AddFlightLine, self)
+                if not ok then addingTooltip = false end
+            end)
         end)
     end
 end
@@ -685,8 +727,8 @@ loginFrame:SetScript("OnEvent", function(self)
     OxedHub.ModuleAPI:Register({
         id       = "flighttimer",
         name     = "Flight Timer",
-        version  = "1.1.0",
-        updated  = 20261127,
+        version  = "1.1.1",
+        updated  = 20261129,    -- a flight far off the usual time is not learned
         author   = "Oxed",
         category = "quests",
         keywords = { "flight", "taxi", "flight path", "timer", "inflight", "travel", "afk" },
