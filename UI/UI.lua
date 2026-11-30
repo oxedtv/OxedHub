@@ -1385,12 +1385,12 @@ function UI:CreateDashboardTab()
     end)
 
     -- ───────────────────────────────────────────────────────────────
-    -- CARD 1: RELEASE NOTES (RELEASE 2.4.85)
+    -- CARD 1: RELEASE NOTES (RELEASE 2.4.86)
     -- ───────────────────────────────────────────────────────────────
     local relTitle = card1:CreateFontString(nil, "OVERLAY", "QuestFont_Shadow_Huge")
     relTitle:SetPoint("TOP", card1, "TOP", 0, -12)
     relTitle:SetTextColor(1, 0.82, 0, 1)
-    relTitle:SetText(L["RELEASE_TITLE"] or "Release 2.4.85")
+    relTitle:SetText(L["RELEASE_TITLE"] or "Release 2.4.86")
     local rName, rHeight, rFlags = relTitle:GetFont()
     if rName then relTitle:SetFont(OxedHub:GetFont(rName), rHeight * 1.1, rFlags) end
 
@@ -1472,10 +1472,10 @@ function UI:CreateDashboardTab()
     -- describing features that shipped many versions ago -- so an update
     -- looked like nothing had changed. Keep it to what is actually new.
     local relLines = {
-        L["•  New: Secrets checklist in Quality of Life (both clients)."],
-        L["•  New: /way, map ping and screen clutter hiding (both clients)."],
-        L["•  New, Midnight only: Push Planner in Mythic Journey."],
-        L["•  Flight Timer learns route times more carefully."],
+        L["•  Sounds and animations move to their own packs: install both now."],
+        L["•  New, Midnight only: dungeon and raid teleports in Teleports."],
+        L["•  New: Quality of Life automation: cinematics, errors, boxes, combat log."],
+        L["•  Teleports puts a teleport cloak or ring on and takes it off again."],
         L["•  Leave feedback with the button on the first page."],
         L["•  Grab either pack from CurseForge:"],
     }
@@ -1649,15 +1649,71 @@ function UI:CreateDashboardTab()
     if bName then bigDays:SetFont(OxedHub:GetFont(bName), 72, "THICKOUTLINE") end
     bigDays:SetTextColor(1, 0.55, 0.1, 1)
 
-    local daysLabel = packsCard:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    daysLabel:SetPoint("BOTTOMLEFT", bigDays, "BOTTOMRIGHT", 10, 14)
-    daysLabel:SetTextColor(0.15, 0.1, 0.08, 1)
-    daysLabel:SetShadowOffset(0, 0)
+    -- Resizes a font string, keeping its typeface (Arabic gets its own).
+    local function Sized(fs, size, flags)
+        local name = fs:GetFont()
+        if name then fs:SetFont(OxedHub:GetFont(name), size, flags or "") end
+    end
+
+    -- "DAY LEFT" as loud as the number beside it.
+    local daysLabel = packsCard:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+    daysLabel:SetPoint("BOTTOMLEFT", bigDays, "BOTTOMRIGHT", 14, 8)
+    Sized(daysLabel, 44, "THICKOUTLINE")
+    daysLabel:SetTextColor(0.9, 0.15, 0.1, 1)
 
     local untilLabel = packsCard:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    untilLabel:SetPoint("TOPLEFT", daysLabel, "BOTTOMLEFT", 0, -2)
+    untilLabel:SetPoint("TOPLEFT", daysLabel, "BOTTOMLEFT", 0, -4)
+    Sized(untilLabel, 16)
     untilLabel:SetTextColor(0.25, 0.2, 0.17, 1)
     untilLabel:SetShadowOffset(0, 0)
+
+    -- What happens if nothing is done: a tinted band with a coloured bar on
+    -- its left, red until both packs are in, then green. It runs up to the
+    -- pack tiles on the right (they start 355 in from that edge), so a
+    -- narrow window wraps the text rather than running under them.
+    -- Coloured and filled in UpdatePackCountdown.
+    local warnBand = CreateFrame("Frame", nil, packsCard)
+    warnBand:SetPoint("TOPLEFT", packsCard, "TOPLEFT", 52, -150)
+    warnBand:SetPoint("TOPRIGHT", packsCard, "TOPRIGHT", -372, -150)
+    warnBand:SetHeight(70)
+    warnBand.fill = warnBand:CreateTexture(nil, "BACKGROUND")
+    warnBand.fill:SetAllPoints()
+    warnBand.bar = warnBand:CreateTexture(nil, "ARTWORK")
+    warnBand.bar:SetPoint("TOPLEFT")
+    warnBand.bar:SetPoint("BOTTOMLEFT")
+    warnBand.bar:SetWidth(5)
+
+    local packWarning = warnBand:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+    packWarning:SetPoint("TOPLEFT", warnBand, "TOPLEFT", 18, -10)
+    packWarning:SetPoint("TOPRIGHT", warnBand, "TOPRIGHT", -12, -10)
+    packWarning:SetJustifyH("LEFT")
+    Sized(packWarning, 21, "OUTLINE")
+
+    -- How to do it, in one plain line under the band.
+    local packHowTo = packsCard:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    packHowTo:SetPoint("TOPLEFT", warnBand, "BOTTOMLEFT", 6, -12)
+    packHowTo:SetPoint("TOPRIGHT", warnBand, "TOPRIGHT", 0, -12)
+    packHowTo:SetJustifyH("LEFT")
+    Sized(packHowTo, 15)
+    packHowTo:SetTextColor(0.22, 0.16, 0.12, 1)
+    packHowTo:SetShadowOffset(0, 0)
+    packHowTo:SetText(L["Click a pack's link on the right, install it with CurseForge, then type /reload. Do it for both packs."])
+
+    -- The number and "DAY LEFT" breathe in the last three days.
+    local pulse = bigDays:CreateAnimationGroup()
+    pulse:SetLooping("BOUNCE")
+    local fade = pulse:CreateAnimation("Alpha")
+    fade:SetFromAlpha(1)
+    fade:SetToAlpha(0.55)
+    fade:SetDuration(0.9)
+    fade:SetSmoothing("IN_OUT")
+    local pulse2 = daysLabel:CreateAnimationGroup()
+    pulse2:SetLooping("BOUNCE")
+    local fade2 = pulse2:CreateAnimation("Alpha")
+    fade2:SetFromAlpha(1)
+    fade2:SetToAlpha(0.55)
+    fade2:SetDuration(0.9)
+    fade2:SetSmoothing("IN_OUT")
 
     local packLines = {
         L["•  To make OxedHub lighter, its sounds and animations move into two packs."],
@@ -1665,15 +1721,28 @@ function UI:CreateDashboardTab()
         L["•  Install the packs and every sound and animation you picked switches over"],
         L["    by itself. Your triggers keep working and there is nothing to set up again."],
     }
-    for i, text in ipairs(packLines) do
-        local line = packsCard:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-        line:SetPoint("TOPLEFT", packsCard, "TOPLEFT", 60, -150 - (i - 1) * 24)
-        line:SetWidth(560)
-        line:SetJustifyH("LEFT")
-        line:SetText(text)
-        line:SetTextColor(0.1, 0.1, 0.1, 1)
-        line:SetShadowOffset(0, 0)
-    end
+    -- The details sit behind an (i) beside the date, so the card says only
+    -- the one thing that matters: install the packs.
+    local info = CreateFrame("Button", nil, packsCard)
+    info:SetSize(22, 22)
+    info:SetPoint("LEFT", untilLabel, "RIGHT", 8, 0)
+    local infoIcon = info:CreateTexture(nil, "ARTWORK")
+    infoIcon:SetAllPoints()
+    infoIcon:SetTexture("Interface\\Common\\help-i")
+    local infoHl = info:CreateTexture(nil, "HIGHLIGHT")
+    infoHl:SetAllPoints()
+    infoHl:SetTexture("Interface\\Common\\help-i")
+    infoHl:SetBlendMode("ADD")
+    info:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine(L["Sounds & Animations get their own packs"], 1, 0.82, 0)
+        GameTooltip:AddLine(packLines[1], 1, 1, 1, true)
+        GameTooltip:AddLine(packLines[2], 1, 1, 1, true)
+        -- The last bullet was split over two lines to fit the card.
+        GameTooltip:AddLine(packLines[3] .. " " .. (packLines[4]:gsub("^%s+", "")), 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    info:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     -- The two packs: logo, link, and whether it is already installed.
     local packStatus = {}
@@ -1734,10 +1803,37 @@ function UI:CreateDashboardTab()
             PACK_DEADLINE.year))
         if both then
             bigDays:SetTextColor(0.25, 0.8, 0.3, 1)
-        elseif left <= 3 then
-            bigDays:SetTextColor(0.9, 0.15, 0.1, 1)
+            daysLabel:SetTextColor(0.25, 0.8, 0.3, 1)
+            packWarning:SetText(L["Both packs are installed. Your sounds and animations are safe."])
+            packWarning:SetTextColor(0.2, 0.65, 0.25, 1)
+            warnBand.fill:SetColorTexture(0.15, 0.55, 0.2, 0.14)
+            warnBand.bar:SetColorTexture(0.2, 0.65, 0.25, 1)
+            packHowTo:Hide()
         else
-            bigDays:SetTextColor(1, 0.55, 0.1, 1)
+            if left <= 3 then
+                bigDays:SetTextColor(0.9, 0.15, 0.1, 1)
+                daysLabel:SetTextColor(0.9, 0.15, 0.1, 1)
+            else
+                bigDays:SetTextColor(1, 0.55, 0.1, 1)
+                daysLabel:SetTextColor(1, 0.55, 0.1, 1)
+            end
+            if left > 0 then
+                packWarning:SetText(L["Install both packs now, or OxedHub's sounds and animations will be gone!"])
+            else
+                packWarning:SetText(L["Install both packs to get OxedHub's sounds and animations back!"])
+            end
+            packWarning:SetTextColor(0.85, 0.1, 0.05, 1)
+            warnBand.fill:SetColorTexture(0.6, 0.05, 0.02, 0.12)
+            warnBand.bar:SetColorTexture(0.85, 0.1, 0.05, 1)
+            packHowTo:Show()
+        end
+        -- The band fits its text, one line or two.
+        warnBand:SetHeight(math.ceil(packWarning:GetStringHeight() or 26) + 20)
+        -- Pulse in the last three days, while something is still missing.
+        if not both and left > 0 and left <= 3 then
+            if not pulse:IsPlaying() then pulse:Play() pulse2:Play() end
+        elseif pulse:IsPlaying() then
+            pulse:Stop() pulse2:Stop()
         end
         for key, fs in pairs(packStatus) do
             if type(_G[PACKS[key].global]) == "table" then
@@ -1751,7 +1847,9 @@ function UI:CreateDashboardTab()
     -- account; the release notes become the first page again.
     local hideBtn = CreateFrame("Button", nil, packsCard, "UIPanelButtonTemplate")
     hideBtn:SetSize(150, 24)
-    hideBtn:SetPoint("BOTTOM", packsCard, "BOTTOM", 0, 24)
+    -- Right under the how-to line, however many lines it wrapped to, so the
+    -- two never overlap.
+    hideBtn:SetPoint("TOPLEFT", packHowTo, "BOTTOMLEFT", 0, -12)
     hideBtn:SetText(L["Got it, hide this"])
     if ApplyRedButtonStyle then ApplyRedButtonStyle(hideBtn) end
     hideBtn:SetScript("OnClick", function()

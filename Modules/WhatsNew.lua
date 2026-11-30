@@ -70,6 +70,23 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.4.86",
+        lines = {
+            { "CHANGED", "Sounds and animations leave OxedHub for their own packs on 1 December. Install both packs from CurseForge and everything you picked keeps working. A reminder opens at login until both are installed.", "both" },
+            { "NEW", "Teleports: dungeon and raid teleports, named after the dungeon; this season's Mythic+ dungeons come first with a gold dot, or alone if you choose.", "midnight" },
+            { "NEW", "Teleports: a teleport cloak, ring or tabard in your bags is put on by one click, and what you wore goes back after the teleport.", "both" },
+            { "CHANGED", "Teleports: many more teleport items and toys, racial teleports, your home in the hearthstone tooltip, and a wrong mage portal fixed.", "both" },
+            { "NEW", "Quality of Life: Automation window. Skip cinematics you have already seen, hide chosen red error messages.", "both" },
+            { "NEW", "Quality of Life: open bags and boxes by themselves, and a button to learn mounts, pets and toys you carry.", "both" },
+            { "NEW", "Quality of Life: the combat log switches on in raids, Mythic+, delves and PvP, and off again outside.", "both" },
+            { "NEW", "Quality of Life: your key goes into the font by itself and starts when a pull timer ends.", "midnight" },
+            { "CHANGED", "Instance Difficulty: a new look for the difficulty bar at entrances.", "midnight" },
+            { "CHANGED", "Minimap Buttons: right-click opens the OxedHub window, Ctrl+click the options.", "both" },
+            { "CHANGED", "Roll Advisor and Object Glow are out of development.", "both" },
+            { "FIXED", "BRes & Lust Tracker: no Lua error when the battle-res charges are hidden in combat.", "midnight" },
+        },
+    },
+    {
         version = "2.4.85",
         lines = {
             { "NEW", "Quality of Life: Secrets, a checklist of secret mounts, pets, toys and puzzles; steps tick off by themselves and set map pins. /oxsecrets", "both" },

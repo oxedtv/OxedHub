@@ -2418,8 +2418,7 @@ loginFrame:SetScript("OnEvent", function(self)
         name     = "Object Glow",
         version  = "1.6.8",
         added    = 20261113,
-        inDevelopment = true,
-        updated  = 20261125.1,  -- quest objects switch; quest NPC plate tamed whoever turned interact plates on
+        updated  = 20261130,  -- out of development
         author   = "Oxed",
         category = "quests",
         keywords = { "herb", "ore", "mining", "herbalism", "quest", "object", "glow", "sparkle", "outline", "gather" },

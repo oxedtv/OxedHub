@@ -291,13 +291,14 @@ local function BuildMain()
     end)
     main:SetScript("OnClick", function(_, mouse)
         if IsAltKeyDown() then return end
-        -- Ctrl+click: OxedHub's own window, as the OxedHub button opens it.
+        -- Ctrl+click (either button): this module's options.
         if IsControlKeyDown() then
-            if OxedHub.UI and OxedHub.UI.ToggleMainWindow then OxedHub.UI:ToggleMainWindow() end
+            ShowOptions()
             return
         end
+        -- Right-click: OxedHub's own window, as the OxedHub button opens it.
         if mouse == "RightButton" then
-            ShowOptions()
+            if OxedHub.UI and OxedHub.UI.ToggleMainWindow then OxedHub.UI:ToggleMainWindow() end
         elseif drawer:IsShown() then
             CloseDrawer()
         else
@@ -309,8 +310,8 @@ local function BuildMain()
         GameTooltip:SetText(L["Minimap Buttons"])
         GameTooltip:AddLine((L["%d button(s) gathered"]):format(#order), 1, 1, 1)
         GameTooltip:AddLine(L["|cffffd100Click|r open or close"], 0.8, 0.8, 0.8)
-        GameTooltip:AddLine(L["|cffffd100Right-click|r options"], 0.8, 0.8, 0.8)
-        GameTooltip:AddLine(L["|cffffd100Ctrl + click|r OxedHub window"], 0.8, 0.8, 0.8)
+        GameTooltip:AddLine(L["|cffffd100Right-click|r OxedHub window"], 0.8, 0.8, 0.8)
+        GameTooltip:AddLine(L["|cffffd100Ctrl + click|r options"], 0.8, 0.8, 0.8)
         if not settings.locked then
             GameTooltip:AddLine(L["|cffffd100Alt + drag|r or |cffffd100middle button|r move"], 0.8, 0.8, 0.8)
         end

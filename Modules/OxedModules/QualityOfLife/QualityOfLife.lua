@@ -12,6 +12,9 @@
 --     toasts, or let the toasts pass clicks through.
 --   * Secrets: a checklist of secret mounts, pets, toys and puzzles whose
 --     steps tick off by themselves (Secrets.lua, /oxsecrets).
+--   * Automation (Automation.lua, its own options window): skip cinematics,
+--     hide chosen red errors, open boxes, learn mounts / pets / toys, the
+--     combat log, and the keystone at the font.
 --
 -- ⚠ Notes for whoever edits this next:
 --   * Handy Lockpick puts a SecureActionButton over the bag slot while the
@@ -51,6 +54,22 @@ local DEFAULTS = {
     hideZoneText      = false, -- no zone name in the middle of the screen
     hideEventToasts   = false, -- no level up / renown / discovery toasts
     toastClickThrough = true,  -- toasts that show let clicks through
+    -- Automation (Automation.lua). Off until chosen: these act on their own.
+    skipCinematics = "off",    -- "off", "seen" (already watched) or "all"
+    errResource    = false,    -- hide "Not enough rage" and the like
+    errCooldown    = false,    -- hide "Spell is not ready yet" and the like
+    errRange       = false,    -- hide out of range, facing, line of sight
+    errTarget      = false,    -- hide no target / invalid target
+    openBoxes      = false,    -- open "Right Click to Open" bags and boxes
+    learnItems     = false,    -- a button to learn mounts, pets and toys in the bags
+    combatLog      = false,    -- combat log on in the places ticked below
+    logRaids       = true,
+    logMythicPlus  = true,
+    logDelves      = false,
+    logPvP         = false,
+    keyInsert      = false,    -- put the key into the font
+    keyStartOnPull = false,    -- start the key when a pull timer ends
+    -- learnPoint / learnX / learnY are written when the learn button is moved.
     -- secretsChain (furthest step of in-order chains, per character) is a
     -- table and is made in Secrets:Start.
 }
@@ -610,6 +629,10 @@ local function Apply()
     if secrets then
         if running and settings.secrets then secrets:Start(settings) else secrets:Stop() end
     end
+    local auto = OxedHub.QoLAuto
+    if auto then
+        if running then auto:Start(settings) else auto:Stop() end
+    end
 end
 
 local function Start()
@@ -624,6 +647,7 @@ local function Stop()
     StopWay()
     StopClutter()
     if OxedHub.QoLSecrets then OxedHub.QoLSecrets:Stop() end
+    if OxedHub.QoLAuto then OxedHub.QoLAuto:Stop() end
 end
 
 -- ── Options ─────────────────────────────────────────────────────────────────
@@ -721,6 +745,12 @@ local function ShowOptions()
         local function Changed() Apply() ApplyIcon() UpdateStatus() end
 
         w:AddNote("Small helpers, each with its own switch. Switch the module on with Enabled on its card; the parts below can then be turned on and off one by one.")
+        Buttons(w, {
+            { text = "Automation...", width = 200, onClick = function()
+                if OxedHub.QoLAuto then OxedHub.QoLAuto:ShowOptions(settings) end
+            end },
+        })
+        w:AddNote("Cinematics, red error messages, opening boxes, the combat log and your keystone.")
 
         Heading(w, "Handy Lockpick")
         w.lockStatus = StatusLine(w)
@@ -807,14 +837,15 @@ loginFrame:SetScript("OnEvent", function(self)
     OxedHub.ModuleAPI:Register({
         id       = "qualityoflife",
         name     = "Quality of Life",
-        version  = "1.5.0",
+        version  = "1.6.0",
         added    = 20261128,
-        updated  = 20261129,
+        updated  = 20261130,
         author   = "Oxed",
         category = "items",
         keywords = { "quality of life", "qol", "map", "ping", "arrow", "way", "waypoint", "timer", "coordinates", "talking head", "zone text", "toast", "lockpick", "pick lock", "lockbox", "rogue", "mechagnome",
-                     "secrets", "secret", "checklist", "hidden mount", "puzzle" },
-        desc     = "Lockpicking for rogues, a ping on your map arrow and a checklist of secrets. /oxsecrets",
+                     "secrets", "secret", "checklist", "hidden mount", "puzzle",
+                     "cinematic", "skip", "error", "not enough rage", "open", "container", "unwrap", "combat log", "keystone", "font" },
+        desc     = "Lockpicking, map ping, secrets, cinematic skip, box opening, combat log and keystone.",
         icon     = "Interface\\Icons\\INV_Misc_Lockbox_1",
         defaults = DEFAULTS,
         OnOptionsShow = function() ShowOptions() end,

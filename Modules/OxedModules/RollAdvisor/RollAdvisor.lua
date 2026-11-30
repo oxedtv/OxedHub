@@ -2123,8 +2123,7 @@ loginFrame:SetScript("OnEvent", function(self)
         name     = "Roll Advisor",
         version  = "1.5.0",
         added    = 20261113,
-        inDevelopment = true,
-        updated  = 20261126,  -- loot history, main/off spec and transmog, kept through a reload, search, auction price, tell the group
+        updated  = 20261130,  -- out of development
         author   = "Oxed",
         category = "groups",
         keywords = { "need", "greed", "roll", "loot", "upgrade", "bis", "dungeon", "advice" },

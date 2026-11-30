@@ -536,7 +536,16 @@ UpdateDisplay = function()
         -- change, and the countdown only needs start and duration.
         local nowT = GetTime()
         if chargesDirty or nowT - chargesAskedAt >= 1 then
-            cachedCharges = C_Spell.GetSpellCharges(BRES_SPELL_ID)
+            -- In combat the charges can come back secret, and comparing one
+            -- is an error: then the figures already shown stay.
+            local fresh = C_Spell.GetSpellCharges(BRES_SPELL_ID)
+            local secret = false
+            if type(fresh) == "table" and issecretvalue then
+                for _, field in ipairs({ "currentCharges", "maxCharges", "cooldownStartTime", "cooldownDuration" }) do
+                    if issecretvalue(fresh[field]) then secret = true end
+                end
+            end
+            if not secret then cachedCharges = fresh end
             chargesAskedAt, chargesDirty = nowT, false
         end
         local bresInfo = cachedCharges

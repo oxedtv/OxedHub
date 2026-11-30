@@ -285,14 +285,51 @@ local function Choose(info, d)
 end
 
 -- ── The bar at the entrance ─────────────────────────────────────────────────
+-- A dark OxedHub panel: the instance name beside a cyan accent, then one tile
+-- per difficulty. Each tile has a coloured strip on top (green Normal, blue
+-- Heroic, purple Mythic...), its name, a kill count, and a row of segments,
+-- one per boss, lit red for every boss already killed on it.
 
-local BUTTON_H, GAP, PAD, MIN_W = 28, 4, 10, 120
-local GOLD = { 0.85, 0.68, 0.32 }
+local TILE_H, GAP, PAD, MIN_W = 44, 6, 10, 112
+local HEADER_H = 30
+local SEG_H, SEG_GAP = 4, 2
+local ACCENT = { 0, 0.8, 1 }
+local KILLED = { 0.95, 0.32, 0.32 }
 
-local function Line(parent, layer)
-    local t = parent:CreateTexture(nil, layer or "BORDER")
-    t:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.9)
-    return t
+local GREEN, BLUE, PURPLE = { 0.35, 0.85, 0.45 }, { 0.30, 0.62, 1 }, { 0.72, 0.42, 1 }
+local DIFF_COLOUR = {
+    [1] = GREEN, [3] = GREEN, [4] = GREEN, [14] = GREEN,
+    [2] = BLUE,  [5] = BLUE,  [6] = BLUE,  [15] = BLUE,
+    [23] = PURPLE, [16] = PURPLE,
+    [9] = { 0.85, 0.65, 0.35 },
+    [WORLD_RAID] = { 1, 0.55, 0.2 },
+}
+
+local function ColourOf(id)
+    return DIFF_COLOUR[id] or ACCENT
+end
+
+-- Four 1px edges around a frame.
+local function Edges(frame, layer)
+    local edges = {}
+    for i, point in ipairs({ "TOP", "BOTTOM", "LEFT", "RIGHT" }) do
+        local e = frame:CreateTexture(nil, layer or "BORDER")
+        if i <= 2 then
+            e:SetHeight(1)
+            e:SetPoint(point .. "LEFT", frame, point .. "LEFT", 0, 0)
+            e:SetPoint(point .. "RIGHT", frame, point .. "RIGHT", 0, 0)
+        else
+            e:SetWidth(1)
+            e:SetPoint("TOP" .. point, frame, "TOP" .. point, 0, 0)
+            e:SetPoint("BOTTOM" .. point, frame, "BOTTOM" .. point, 0, 0)
+        end
+        edges[i] = e
+    end
+    return edges
+end
+
+local function ColourEdges(edges, r, g, b, a)
+    for _, e in ipairs(edges) do e:SetColorTexture(r, g, b, a) end
 end
 
 local function ShowBossTooltip(button)
@@ -300,12 +337,13 @@ local function ShowBossTooltip(button)
     if not (info and d) then return end
     GameTooltip:SetOwner(button, "ANCHOR_NONE")
     GameTooltip:SetPoint("TOP", button, "BOTTOM", 0, -6)
-    GameTooltip:AddDoubleLine(info.name, d.label, 1, 0.82, 0, 1, 0.82, 0)
+    local c = ColourOf(d.id)
+    GameTooltip:AddDoubleLine(info.name, d.label, 1, 1, 1, c[1], c[2], c[3])
     GameTooltip:AddLine(" ")
     local alive, dead = BOSS_ALIVE or "Available", BOSS_DEAD or "Defeated"
     for _, boss in ipairs(d.bosses) do
         if EncounterDone(info.mapID, boss.encounterID, d.id) then
-            GameTooltip:AddDoubleLine(boss.name or "?", dead, 1, 1, 1, 1, 0.2, 0.2)
+            GameTooltip:AddDoubleLine(boss.name or "?", dead, 0.6, 0.6, 0.6, KILLED[1], KILLED[2], KILLED[3])
         else
             GameTooltip:AddDoubleLine(boss.name or "?", alive, 1, 1, 1, 0.2, 1, 0.2)
         end
@@ -325,29 +363,31 @@ end
 
 local function CreateDifficultyButton(parent)
     local b = CreateFrame("Button", nil, parent)
-    b:SetHeight(BUTTON_H)
-    b.bg = b:CreateTexture(nil, "BACKGROUND")
-    b.bg:SetAllPoints()
-    b.bg:SetColorTexture(1, 0.82, 0, 0.12)
-    b.edges = {}
-    for i, point in ipairs({ "TOP", "BOTTOM", "LEFT", "RIGHT" }) do
-        local e = Line(b, "BORDER")
-        if i <= 2 then
-            e:SetHeight(1)
-            e:SetPoint(point .. "LEFT", b, point .. "LEFT", 0, 0)
-            e:SetPoint(point .. "RIGHT", b, point .. "RIGHT", 0, 0)
-        else
-            e:SetWidth(1)
-            e:SetPoint("TOP" .. point, b, "TOP" .. point, 0, 0)
-            e:SetPoint("BOTTOM" .. point, b, "BOTTOM" .. point, 0, 0)
-        end
-        b.edges[i] = e
-    end
+    b:SetHeight(TILE_H)
+
+    b.fill = b:CreateTexture(nil, "BACKGROUND")
+    b.fill:SetAllPoints()
+    b.edges = Edges(b, "BORDER")
+
+    b.strip = b:CreateTexture(nil, "ARTWORK")
+    b.strip:SetHeight(2)
+    b.strip:SetPoint("TOPLEFT", b, "TOPLEFT", 1, -1)
+    b.strip:SetPoint("TOPRIGHT", b, "TOPRIGHT", -1, -1)
+
     b.hover = b:CreateTexture(nil, "HIGHLIGHT")
     b.hover:SetAllPoints()
-    b.hover:SetColorTexture(1, 1, 1, 0.08)
-    b.text = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    b.text:SetPoint("CENTER", 0, 0)
+    b.hover:SetColorTexture(1, 1, 1, 0.06)
+
+    b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    b.text:SetPoint("TOPLEFT", b, "TOPLEFT", 8, -10)
+    b.text:SetJustifyH("LEFT")
+
+    b.count = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    b.count:SetPoint("TOPRIGHT", b, "TOPRIGHT", -8, -11)
+    b.count:SetJustifyH("RIGHT")
+
+    b.segments = {}
+
     b:SetScript("OnEnter", ShowBossTooltip)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
     b:SetScript("OnClick", function(self)
@@ -361,36 +401,106 @@ local function CreateDifficultyButton(parent)
     return b
 end
 
-local function SetSelected(b, on)
-    b.bg:SetShown(on)
-    for _, e in ipairs(b.edges) do e:SetShown(on) end
+-- One segment per boss along the bottom of the tile.
+local function LayoutSegments(b, width, n)
+    for _, s in ipairs(b.segments) do s:Hide() end
+    if n <= 0 then return end
+    local inner = width - 16
+    local segW = math.max(1, (inner - (n - 1) * SEG_GAP) / n)
+    for i = 1, n do
+        local s = b.segments[i]
+        if not s then
+            s = b:CreateTexture(nil, "ARTWORK")
+            s:SetHeight(SEG_H)
+            b.segments[i] = s
+        end
+        s:ClearAllPoints()
+        s:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 8 + (i - 1) * (segW + SEG_GAP), 8)
+        s:SetWidth(segW)
+        s:Show()
+    end
+end
+
+local function PaintTile(b, d, chosen, killed, done, total)
+    local c = ColourOf(d.id)
+    local cleared = total > 0 and done >= total
+
+    if chosen then
+        b.fill:SetColorTexture(c[1] * 0.25, c[2] * 0.25, c[3] * 0.25, 0.85)
+        ColourEdges(b.edges, c[1], c[2], c[3], 0.95)
+        b.strip:SetColorTexture(c[1], c[2], c[3], 1)
+        b.text:SetTextColor(1, 1, 1)
+    else
+        b.fill:SetColorTexture(1, 1, 1, 0.035)
+        ColourEdges(b.edges, 1, 1, 1, 0.10)
+        b.strip:SetColorTexture(c[1], c[2], c[3], cleared and 0.2 or 0.45)
+        if cleared then
+            b.text:SetTextColor(0.5, 0.5, 0.5)
+        else
+            b.text:SetTextColor(0.85, 0.85, 0.85)
+        end
+    end
+    b.text:SetText(d.label)
+
+    if total > 0 then
+        if done > 0 then
+            b.count:SetText(("|cffff6060%d|r|cff808080/%d|r"):format(done, total))
+        else
+            b.count:SetText(("|cff808080%d/%d|r"):format(done, total))
+        end
+    else
+        b.count:SetText("")
+    end
+
+    for i, s in ipairs(b.segments) do
+        if s:IsShown() then
+            if killed[i] then
+                s:SetColorTexture(KILLED[1], KILLED[2], KILLED[3], 0.95)
+            elseif chosen then
+                s:SetColorTexture(c[1], c[2], c[3], 0.45)
+            else
+                s:SetColorTexture(1, 1, 1, 0.12)
+            end
+        end
+    end
 end
 
 local function BuildSelector()
     if selector then return end
     selector = CreateFrame("Frame", "OxedHubInstanceDifficulty", UIParent)
     selector:SetFrameStrata("MEDIUM")
-    selector:SetSize(300, 54)
+    selector:SetSize(300, HEADER_H + TILE_H + PAD)
     selector:Hide()
 
-    selector.title = selector:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    selector.title:SetPoint("TOP", selector, "TOP", 0, 0)
+    -- The background sits on a child, so the signature sweep leaves this
+    -- small bar alone.
+    local panel = CreateFrame("Frame", nil, selector)
+    panel:SetAllPoints()
+    selector.panel = panel
+    local fill = panel:CreateTexture(nil, "BACKGROUND")
+    fill:SetAllPoints()
+    fill:SetColorTexture(0.04, 0.045, 0.06, 0.88)
+    ColourEdges(Edges(panel, "BORDER"), 1, 1, 1, 0.12)
 
-    local bar = CreateFrame("Frame", nil, selector)
-    bar:SetPoint("BOTTOM", selector, "BOTTOM", 0, 0)
-    bar:SetHeight(BUTTON_H + 2 * 4)
-    selector.bar = bar
-    local bg = bar:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
-    bg:SetColorTexture(0, 0, 0, 0.6)
-    local top = Line(bar)
-    top:SetHeight(1)
-    top:SetPoint("TOPLEFT")
-    top:SetPoint("TOPRIGHT")
-    local bottom = Line(bar)
-    bottom:SetHeight(1)
-    bottom:SetPoint("BOTTOMLEFT")
-    bottom:SetPoint("BOTTOMRIGHT")
+    local accent = panel:CreateTexture(nil, "ARTWORK")
+    accent:SetSize(3, 14)
+    accent:SetPoint("TOPLEFT", panel, "TOPLEFT", PAD, -9)
+    accent:SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 1)
+
+    selector.title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    selector.title:SetPoint("LEFT", accent, "RIGHT", 7, 0)
+    selector.title:SetTextColor(1, 1, 1)
+    selector.title:SetJustifyH("LEFT")
+
+    selector.kind = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    selector.kind:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -PAD, -11)
+    selector.kind:SetJustifyH("RIGHT")
+
+    local rule = panel:CreateTexture(nil, "ARTWORK")
+    rule:SetHeight(1)
+    rule:SetPoint("TOPLEFT", panel, "TOPLEFT", PAD, -(HEADER_H - 2))
+    rule:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -PAD, -(HEADER_H - 2))
+    rule:SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 0.25)
 
     selector.buttons = {}
 
@@ -400,32 +510,41 @@ local function BuildSelector()
         self:SetScale(tonumber(settings.scale) or 1)
     end
 
-    -- Lays the buttons out for the instance in `current`.
+    -- Lays the tiles out for the instance in `current`.
     function selector:Layout()
         local info = current
         for _, b in ipairs(self.buttons) do b:Hide() b.difficulty = nil end
         self.title:SetText(info.name)
+        self.kind:SetText(info.isRaid and (RAID or "Raid") or (LFG_TYPE_DUNGEON or "Dungeon"))
         local width = MIN_W
         for i, d in ipairs(info.difficulties) do
             local b = self.buttons[i]
             if not b then
-                b = CreateDifficultyButton(self.bar)
+                b = CreateDifficultyButton(self.panel)
                 self.buttons[i] = b
             end
             b.difficulty = d
-            b.text:SetText(d.label .. "  (00/00)")
-            width = math.max(width, math.ceil(b.text:GetStringWidth()) + 28)
+            b.text:SetText(d.label)
+            b.count:SetText("00/00")
+            width = math.max(width, math.ceil(b.text:GetStringWidth() + b.count:GetStringWidth()) + 30)
             b:Show()
         end
         local n = #info.difficulties
-        local barWidth = 2 * PAD + n * width + (n - 1) * GAP
-        self.bar:SetWidth(barWidth)
-        self:SetWidth(math.max(barWidth, math.ceil(self.title:GetStringWidth()) + 20))
+        local rowWidth = 2 * PAD + n * width + (n - 1) * GAP
+        local headWidth = 2 * PAD + 10 + math.ceil(self.title:GetStringWidth() + self.kind:GetStringWidth()) + 24
+        local total = math.max(rowWidth, headWidth)
+        self:SetWidth(total)
+        self:SetHeight(HEADER_H + TILE_H + PAD)
+        -- A wide name: spread the tiles to fill the panel.
+        if total > rowWidth and n > 0 then
+            width = (total - 2 * PAD - (n - 1) * GAP) / n
+        end
         for i = 1, n do
             local b = self.buttons[i]
             b:ClearAllPoints()
-            b:SetPoint("LEFT", self.bar, "LEFT", PAD + (i - 1) * (width + GAP), 0)
+            b:SetPoint("TOPLEFT", self.panel, "TOPLEFT", PAD + (i - 1) * (width + GAP), -HEADER_H)
             b:SetWidth(width)
+            LayoutSegments(b, width, #info.difficulties[i].bosses)
         end
         self:Refresh()
     end
@@ -437,18 +556,14 @@ local function BuildSelector()
         local chosen = ChosenDifficulty(info)
         for i, d in ipairs(info.difficulties) do
             local b = self.buttons[i]
-            local done, total = CountDone(info, d)
-            local colour
-            if d.id == chosen then
-                colour = "ffd100"
-            elseif total > 0 and done >= total then
-                colour = "808080"
-            else
-                colour = "d8d8d8"
+            local killed, done = {}, 0
+            for k, boss in ipairs(d.bosses) do
+                if EncounterDone(info.mapID, boss.encounterID, d.id) then
+                    killed[k] = true
+                    done = done + 1
+                end
             end
-            local progress = done > 0 and ("|cffff6060%d|r/%d"):format(done, total) or ("%d/%d"):format(done, total)
-            b.text:SetText(("|cff%s%s|r  (%s)"):format(colour, d.label, progress))
-            SetSelected(b, d.id == chosen)
+            PaintTile(b, d, d.id == chosen, killed, done, #d.bosses)
         end
         if GameTooltip:IsShown() then
             local owner = GameTooltip:GetOwner()

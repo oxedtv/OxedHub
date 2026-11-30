@@ -31,6 +31,8 @@ local DEFAULTS = {
     showHearth    = true,
     showClass     = true,
     showPortals   = true,
+    showDungeons  = true,
+    dungeonSeasonOnly = false, -- only this season's Mythic+ dungeons
     showToys      = true,
     showItems     = true,
     showEquip     = true,
@@ -54,6 +56,7 @@ local DEFAULTS = {
     dir_hearth    = "right",
     dir_class     = "right",
     dir_portal    = "right",
+    dir_dungeon   = "right",
     dir_toy       = "right",
     dir_item      = "right",
     dir_equip     = "right",
@@ -92,7 +95,39 @@ local HEARTH_ITEMS = { 6948, 64488 }
 local function SpellKnown(spellID)
     if IsPlayerSpell and IsPlayerSpell(spellID) then return true end
     if IsSpellKnown and IsSpellKnown(spellID) then return true end
+    -- Dungeon teleports sit in the spellbook's general tab and are not always
+    -- "player spells" to the two calls above.
+    if C_SpellBook and C_SpellBook.IsSpellInSpellBook then
+        local ok, known = pcall(C_SpellBook.IsSpellInSpellBook, spellID)
+        if ok and known == true then return true end
+    end
     return false
+end
+
+-- Instance ids of this season's Mythic+ dungeons, as a set. Asked each time
+-- the list is built, so a new season needs no new data.
+local function SeasonInstances()
+    local set = {}
+    if not (C_ChallengeMode and C_ChallengeMode.GetMapTable and C_ChallengeMode.GetMapUIInfo) then
+        return set
+    end
+    local ok, maps = pcall(C_ChallengeMode.GetMapTable)
+    if not ok or type(maps) ~= "table" then return set end
+    for _, mapID in ipairs(maps) do
+        -- name, id, timeLimit, texture, backgroundTexture, instance map id
+        local okInfo, _, _, _, _, _, instanceID = pcall(C_ChallengeMode.GetMapUIInfo, mapID)
+        if okInfo and type(instanceID) == "number" then set[instanceID] = true end
+    end
+    return set
+end
+
+-- The dungeon's own name for a teleport, which says more than "Path of the
+-- Hidden Something". Nil when the client does not know the instance.
+local function InstanceName(instanceID)
+    if not (instanceID and GetRealZoneText) then return nil end
+    local ok, name = pcall(GetRealZoneText, instanceID)
+    if ok and type(name) == "string" and name ~= "" then return name end
+    return nil
 end
 
 local function SpellNameIcon(spellID)
@@ -166,6 +201,14 @@ local function AddEntry(list, entry)
     list[#list + 1] = entry
 end
 
+-- Within a group: by rank first (this season's dungeons before the rest, worn
+-- gear before gear in the bags), then by name.
+local function EntryOrder(a, b)
+    local ra, rb = a.rank or 0, b.rank or 0
+    if ra ~= rb then return ra < rb end
+    return (a.name or "") < (b.name or "")
+end
+
 local function CollectEntries()
     local Data = OxedHub.TeleportsData
     if not Data then return {} end
@@ -183,14 +226,14 @@ local function CollectEntries()
             for _, toyID in ipairs(Toys.HearthstoneIds) do
                 if PlayerHasToy(toyID) then
                     local name, icon = ItemNameIcon(toyID)
-                    AddEntry(Group("hearth"), { kind = "toy", id = toyID, name = name, icon = icon })
+                    AddEntry(Group("hearth"), { kind = "toy", id = toyID, name = name, icon = icon, hearth = true })
                 end
             end
         end
         for _, itemID in ipairs(HEARTH_ITEMS) do
             if ItemInBags(itemID) then
                 local name, icon = ItemNameIcon(itemID)
-                AddEntry(Group("hearth"), { kind = "item", id = itemID, name = name, icon = icon })
+                AddEntry(Group("hearth"), { kind = "item", id = itemID, name = name, icon = icon, hearth = true })
             end
         end
 
@@ -230,6 +273,39 @@ local function CollectEntries()
         end
     end
 
+    -- Racial teleports sit with the class ones.
+    if settings.showClass then
+        for _, record in ipairs(Data.RACE_SPELLS or {}) do
+            if SpellKnown(record.spell) then
+                local name, icon = SpellNameIcon(record.spell)
+                AddEntry(Group("class"), { kind = "spell", id = record.spell, name = name, icon = icon })
+            end
+        end
+    end
+
+    -- Dungeon and raid teleports, named after the place. This season's
+    -- dungeons first (rank 0), then the other dungeons, then raids. Where two
+    -- spells lead to one dungeon only the first one known is shown.
+    if settings.showDungeons then
+        local season = SeasonInstances()
+        local seen = {}
+        for _, record in ipairs(Data.DUNGEONS or {}) do
+            if not seen[record.instance] and SpellKnown(record.spell) then
+                local inSeason = season[record.instance] == true
+                if inSeason or not settings.dungeonSeasonOnly then
+                    seen[record.instance] = true
+                    local spellName, icon = SpellNameIcon(record.spell)
+                    AddEntry(Group("dungeon"), {
+                        kind = "spell", id = record.spell, icon = icon,
+                        name = InstanceName(record.instance) or spellName,
+                        season = inSeason or nil,
+                        rank = inSeason and 0 or (record.raid and 2 or 1),
+                    })
+                end
+            end
+        end
+    end
+
     if settings.showToys and PlayerHasToy then
         for _, record in ipairs(Data.TOYS) do
             if PlayerHasToy(record.toy) then
@@ -248,18 +324,24 @@ local function CollectEntries()
         end
     end
 
+    -- Gear: worn pieces are used as they are; pieces in the bags are put on by
+    -- the first click (needsEquip), and what was worn goes back afterwards.
     if settings.showEquip then
         local worn = WornItems()
         for _, record in ipairs(Data.EQUIP) do
             if worn[record.item] then
                 local name, icon = ItemNameIcon(record.item)
                 AddEntry(Group("equip"), { kind = "item", id = record.item, name = name, icon = icon })
+            elseif ItemInBags(record.item) then
+                local name, icon = ItemNameIcon(record.item)
+                AddEntry(Group("equip"), { kind = "item", id = record.item, name = name, icon = icon,
+                    needsEquip = true, rank = 1 })
             end
         end
     end
 
     for _, list in pairs(groups) do
-        table.sort(list, function(a, b) return (a.name or "") < (b.name or "") end)
+        table.sort(list, EntryOrder)
     end
     return groups
 end
@@ -285,6 +367,7 @@ local GROUP_SETTING = {
     hearth = "showHearth",
     class  = "showClass",
     portal = "showPortals",
+    dungeon = "showDungeons",
     toy    = "showToys",
     item   = "showItems",
     equip  = "showEquip",
@@ -339,6 +422,19 @@ local function ShowEntryTooltip(button)
         GameTooltip:SetItemByID(entry.id)
     end
     GameTooltip:AddLine(" ")
+    if entry.hearth and GetBindLocation then
+        local ok, home = pcall(GetBindLocation)
+        if ok and type(home) == "string" and home ~= ""
+            and not (issecretvalue and issecretvalue(home)) then
+            GameTooltip:AddLine((L["Home: %s"]):format(home), 1, 0.82, 0)
+        end
+    end
+    if entry.season then
+        GameTooltip:AddLine(L["This season's Mythic+ dungeon"], 1, 0.82, 0)
+    end
+    if entry.needsEquip then
+        GameTooltip:AddLine(L["In your bags: click to put it on, click again once it is ready to teleport. What you wore goes back on after the teleport."], 1, 0.6, 0.6, true)
+    end
     if entry.random then
         GameTooltip:AddLine(L["Random hearthstone: a different one after each use"], 0.4, 1, 0.4)
     end
@@ -346,6 +442,126 @@ local function ShowEntryTooltip(button)
         or L["Right-click to put it away"], 0.6, 0.8, 1)
     GameTooltip:Show()
 end
+
+-- ── Gear ────────────────────────────────────────────────────────────────────
+-- A teleport cloak or ring in the bags is put on by its first click (the
+-- secure "item" action equips gear). Before that click what is worn in every
+-- slot is remembered; once the gear's own teleport is cast, whatever it
+-- pushed off goes back on. Only slots now holding teleport gear (or left
+-- empty, as a staff empties the off hand) are touched: anything the player
+-- changed by hand in the meantime is left alone.
+--
+-- ⚠ Equips go out spaced: several in one burst are partly dropped by the
+-- server. A loading screen can also eat one, so it tries again after it.
+
+local gearBefore       -- [slot] = itemID worn before, or false for empty
+local gearSince = 0
+local gearDue = false  -- the teleport was cast; put things back
+local gearTries = 0
+local GEAR_FORGET = 600   -- seconds before an unused "before" is dropped
+local gearWatch = CreateFrame("Frame")
+local gearSet
+
+local function GearSet()
+    if not gearSet then
+        gearSet = {}
+        for _, record in ipairs(OxedHub.TeleportsData.EQUIP) do gearSet[record.item] = true end
+    end
+    return gearSet
+end
+
+local function RememberGear()
+    if gearBefore and not gearDue and GetTime() - gearSince < GEAR_FORGET then
+        return   -- a second click must not record the teleport gear as "before"
+    end
+    gearBefore = {}
+    for _, slot in ipairs(OxedHub.TeleportsData.RESTORE_SLOTS) do
+        gearBefore[slot] = GetInventoryItemID("player", slot) or false
+    end
+    gearSince, gearDue, gearTries = GetTime(), false, 0
+    gearWatch:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+end
+
+local function ForgetGear()
+    gearBefore, gearDue = nil, false
+    gearWatch:UnregisterAllEvents()
+end
+
+local function GearToRestore()
+    local todo = {}
+    if not gearBefore then return todo end
+    local set = GearSet()
+    for _, slot in ipairs(OxedHub.TeleportsData.RESTORE_SLOTS) do
+        local old = gearBefore[slot]
+        local now = GetInventoryItemID("player", slot)
+        if old and now ~= old and (now == nil or set[now]) then
+            todo[#todo + 1] = { slot = slot, item = old }
+        end
+    end
+    return todo
+end
+
+local RestoreGear
+RestoreGear = function()
+    if not (gearBefore and gearDue) then return end
+    if InCombatLockdown() then
+        gearWatch:RegisterEvent("PLAYER_REGEN_ENABLED")
+        return
+    end
+    local todo = GearToRestore()
+    gearTries = gearTries + 1
+    if #todo == 0 or gearTries > 3 then
+        ForgetGear()
+        return
+    end
+    for i, job in ipairs(todo) do
+        C_Timer.After((i - 1) * 0.4, function()
+            if InCombatLockdown() or not EquipItemByName then return end
+            if GetInventoryItemID("player", job.slot) ~= job.item then
+                pcall(EquipItemByName, job.item, job.slot)
+            end
+        end)
+    end
+    -- Look again once they have had time to land.
+    C_Timer.After(#todo * 0.4 + 2, RestoreGear)
+end
+
+-- Is this cast the teleport of a piece of gear worn right now?
+local function IsGearTeleport(spellID)
+    if type(spellID) ~= "number" or (issecretvalue and issecretvalue(spellID)) then return false end
+    if not (C_Item and C_Item.GetItemSpell) then return false end
+    local set = GearSet()
+    for _, slot in ipairs(OxedHub.TeleportsData.RESTORE_SLOTS) do
+        local itemID = GetInventoryItemID("player", slot)
+        if itemID and set[itemID] then
+            local ok, _, useSpell = pcall(C_Item.GetItemSpell, itemID)
+            if ok and useSpell == spellID then return true end
+        end
+    end
+    return false
+end
+
+gearWatch:SetScript("OnEvent", function(self, event, ...)
+    if event == "UNIT_SPELLCAST_SUCCEEDED" then
+        -- Put on long ago and never used: stop listening.
+        if not gearDue and GetTime() - gearSince > GEAR_FORGET then
+            ForgetGear()
+            return
+        end
+        local spellID = select(3, ...)
+        if gearBefore and not gearDue and IsGearTeleport(spellID) then
+            gearDue, gearTries = true, 0
+            self:RegisterEvent("PLAYER_ENTERING_WORLD")
+            RestoreGear()
+        end
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        self:UnregisterEvent("PLAYER_REGEN_ENABLED")
+        RestoreGear()
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        gearTries = 0
+        C_Timer.After(1, RestoreGear)
+    end
+end)
 
 local function CreateButton(strip, index)
     local button = CreateFrame("Button", nil, strip, "SecureActionButtonTemplate")
@@ -369,6 +585,12 @@ local function CreateButton(strip, index)
 
     button:SetScript("OnEnter", ShowEntryTooltip)
     button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    -- Before the secure action: remember what is worn, if this click is about
+    -- to put a teleport cloak or ring on.
+    button:SetScript("PreClick", function(self, mouseButton)
+        if OxedHub._tpEditingArms or mouseButton == "RightButton" then return end
+        if self.entry and self.entry.needsEquip and not InCombatLockdown() then RememberGear() end
+    end)
     button:SetScript("PostClick", function(self, mouseButton)
         -- In the arm editor a click does nothing; teleports are dragged there.
         if OxedHub._tpEditingArms then return end
@@ -391,12 +613,48 @@ local function CreateButton(strip, index)
             C_Timer.After(0.5, function() QueueRender() end)
         end
 
+        -- Putting gear on is only the first of two clicks: stay open for the
+        -- second.
+        if self.entry and self.entry.needsEquip then return end
         if settings and settings.closeAfterUse then CloseAll() end
     end)
 
     button:Hide()
     strip.buttons[index] = button
     return button
+end
+
+-- The icon and its edge. Put-away ones are only on screen because "show
+-- hidden" is on: greyed, so they read as switched off rather than ready.
+-- Gear still in the bags is tinted red until it is put on, and this
+-- season's dungeons get a gold dot in the corner (a dot rather than an edge:
+-- round icons hide the edge).
+local SEASON_DOT = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
+local function PaintEntry(button, entry)
+    button.icon:SetTexture(entry.icon or 134400)
+    button.icon:SetDesaturated(entry.hidden == true)
+    if entry.needsEquip then
+        button.icon:SetVertexColor(1, 0.5, 0.5)
+    else
+        button.icon:SetVertexColor(1, 1, 1)
+    end
+    if entry.season and not button.seasonDot then
+        local shade = button:CreateTexture(nil, "OVERLAY", nil, 6)
+        shade:SetSize(10, 10)
+        shade:SetPoint("TOPRIGHT", button, "TOPRIGHT", 1, 1)
+        shade:SetTexture(SEASON_DOT)
+        shade:SetVertexColor(0, 0, 0, 0.9)
+        local dot = button:CreateTexture(nil, "OVERLAY", nil, 7)
+        dot:SetSize(7, 7)
+        dot:SetPoint("CENTER", shade, "CENTER", 0, 0)
+        dot:SetTexture(SEASON_DOT)
+        dot:SetVertexColor(1, 0.82, 0, 1)
+        button.seasonDot, button.seasonShade = dot, shade
+    end
+    if button.seasonDot then
+        button.seasonDot:SetShown(entry.season == true)
+        button.seasonShade:SetShown(entry.season == true)
+    end
 end
 
 -- Aims one button at one entry. Attributes are protected, so this only ever
@@ -526,9 +784,11 @@ local CURL_DEFAULT = 0.9
 local ARM_COLOURS = {
     hearth = { 0.25, 0.8, 0.35 }, class = { 0.65, 0.3, 0.75 }, portal = { 0.95, 0.85, 0.2 },
     toy = { 0.95, 0.25, 0.25 }, item = { 0.95, 0.6, 0.75 }, equip = { 0.7, 0.7, 0.95 },
+    dungeon = { 0.2, 0.75, 1 },
 }
 local GROUP_LABEL = {
     hearth = "Hearthstones", class = "Class", portal = "Portals", toy = "Toys", item = "Items", equip = "Cloak & ring",
+    dungeon = "Dungeon teleports",
 }
 
 local editingArms = false
@@ -889,7 +1149,7 @@ local function ApplyMoves(groups)
         table.insert(groups[m.to], m.entry)
     end
     for _, item in ipairs(moving) do
-        table.sort(groups[item.to], function(a, b) return (a.name or "") < (b.name or "") end)
+        table.sort(groups[item.to], EntryOrder)
     end
 end
 
@@ -1006,8 +1266,7 @@ RenderSpiral = function(groups, size)
         button:ClearAllPoints()
         button:SetPoint("CENTER", spiral, "CENTER", x, y)
         button.entry = entry
-        button.icon:SetTexture(entry.icon or 134400)
-        button.icon:SetDesaturated(entry.hidden == true)
+        PaintEntry(button, entry)
         SetRound(button, round)
         SetAction(button, entry)
         PaintCooldown(button, entry)
@@ -1192,10 +1451,7 @@ function Render()
                 end
 
                 button.entry = entry
-                button.icon:SetTexture(entry.icon or 134400)
-                -- Anything put away is only on screen because "show hidden" is
-                -- on: greyed, so it reads as switched off rather than ready.
-                button.icon:SetDesaturated(entry.hidden == true)
+                PaintEntry(button, entry)
                 SetRound(button, settings.spiralRound ~= false)
                 SetAction(button, entry)
                 PaintCooldown(button, entry)
@@ -1615,6 +1871,7 @@ local LIST_TOP, LIST_ROW = 74, 28
 local GROUP_NAME = {
     hearth = "Hearthstones", class = "Class teleports", portal = "Portals for the group",
     toy = "Teleport toys", item = "Items in your bags", equip = "Worn cloak or ring",
+    dungeon = "Dungeons and raids",
 }
 
 local listEntries = {}    -- headers and teleports, as drawn
@@ -1949,17 +2206,20 @@ local function ShowOptions()
     if not API or not settings then return end
 
     if not optionsWindow then
-        optionsWindow = API:CreateOptionsWindow("Teleports", 460, 770)
+        optionsWindow = API:CreateOptionsWindow("Teleports", 460, 800)
         local w = optionsWindow
 
         -- Untick a group to hide it; the arrows say which way it comes out.
         AddDirectionRow(w, "hearth", L["Hearthstones"])
         AddDirectionRow(w, "class",  L["Class teleports"])
         AddDirectionRow(w, "portal", L["Portals for the group"])
+        AddDirectionRow(w, "dungeon", L["Dungeons and raids"])
         AddDirectionRow(w, "toy",    L["Teleport toys"])
         AddDirectionRow(w, "item",   L["Items in your bags"])
         AddDirectionRow(w, "equip",  L["Worn cloak or ring"])
 
+        w:AddCheckbox(settings, "dungeonSeasonOnly", "Dungeons: only this season's Mythic+",
+            nil, function() QueueRender() end)
         w:AddCheckbox(settings, "randomHearth", "Random hearthstone (one icon, the others hidden)",
             nil, function() QueueRender() end)
         w:AddCheckbox(settings, "closeAfterUse", "Fold away after use")
@@ -2061,7 +2321,7 @@ local function ShowOptions()
         end)
         AddSizeSlider(w, "buttonSize", L["Button size"], ApplyButton)
 
-        w:AddNote("Rows: the arrows send each group its own way. Spiral: each group is an arm. Edit the arms, then drag its points; Shift-click a point adds one after it, Ctrl-click removes it, right-click resets the arm. While editing, drag a teleport onto another arm to move it there. Left-click an icon to travel, right-click to put it away. Shift-drag moves a locked button.")
+        w:AddNote("Left-click an icon to travel, right-click to put it away. Gear in your bags (red) is put on by the first click and taken off after the teleport. Spiral: Edit the arms and drag their points (Shift-click adds one, Ctrl-click removes, right-click resets); drag a teleport onto another arm to move it.")
     end
     optionsWindow:Show()
 end
@@ -2086,11 +2346,11 @@ loginFrame:SetScript("OnEvent", function(self)
     OxedHub.ModuleAPI:Register({
         id       = "teleports",
         name     = "Teleports",
-        version  = "1.6.1",
-        updated  = 20261026.1,  -- hidden during pet battles
+        version  = "1.7.0",
+        updated  = 20261130,  -- dungeon teleports, gear from the bags
         author   = "Oxed",
         category = "quests",
-        keywords = { "teleport", "portal", "hearthstone", "travel", "mage", "wormhole", "toy", "death gate" },
+        keywords = { "teleport", "portal", "hearthstone", "travel", "mage", "wormhole", "toy", "death gate", "dungeon", "mythic", "path of" },
         -- Clipped at about 100 characters on the card; detail goes in Options.
         desc     = "A button your teleports fly out of, each group its own way. /tp",
         icon     = "Interface\\Icons\\Spell_Arcane_PortalDalaran",
