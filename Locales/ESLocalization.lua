@@ -843,3 +843,9 @@ L["OxedHub itself keeps the Effects sounds and the two Hello mascots, and is les
 L["Without a pack, a sound or animation from it is skipped with one line in chat saying which pack to install, and the trigger pickers only offer what can play."] = "Sin un pack, su sonido o animación se omite con una línea en el chat que dice qué pack instalar, y los selectores de detonantes solo ofrecen lo que puede reproducirse."
 L["Reaction Showcase on the main page uses the Hello mascots and Effects sounds."] = "El escaparate de reacciones de la página principal usa las mascotas Hello y los sonidos de Effects."
 L["Animations in previews, the position preview, ActionHub and the pickers now also come from the Animations Pack."] = "Las animaciones de las vistas previas, la vista de posición, ActionHub y los selectores ahora también vienen del Animations Pack."
+
+L["since %d %s %d"] = "desde el %d de %s de %d"
+
+-- Release 2.4.88
+L["Main page: the packs page's heading no longer covers its title, and the date line no longer runs under the pack logos."] = "Página principal: el encabezado de la página de los packs ya no tapa su título y la línea de la fecha ya no pasa bajo los logotipos."
+L["Main page: the packs page is the first slide again, now that sounds and animations live in the packs."] = "Página principal: la página de los packs vuelve a ser la primera, ahora que los sonidos y animaciones están en los packs."

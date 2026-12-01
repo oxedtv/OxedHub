@@ -70,6 +70,13 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.4.88",
+        lines = {
+            { "FIXED", "Main page: the packs page's heading no longer covers its title, and the date line no longer runs under the pack logos.", "both" },
+            { "CHANGED", "Main page: the packs page is the first slide again, now that sounds and animations live in the packs.", "both" },
+        },
+    },
+    {
         version = "2.4.87",
         lines = {
             { "CHANGED", "From today OxedHub's sounds are in the OxedHub Sounds Pack and its animations in the OxedHub Animations Pack. Install both from CurseForge and they connect by themselves: every sound and animation you picked plays again and your triggers keep working, with nothing to set up.", "both" },

@@ -821,7 +821,7 @@ L["ANIM_PLAY"] = "Запуск"
 L["ANIM_STOP"] = "Стоп"
 L["ANIM_SAVE"] = "Сохранить анимацию"
 
-L["RELEASE_TITLE"] = "Релиз 2.4.87"
+L["RELEASE_TITLE"] = "Релиз 2.4.88"
 L["RELEASE_SUBTITLE"] = "Что нового в этом обновлении"
 L["ANIM_CUSTOM_TITLE"] = "Собственные анимации"
 L["ANIM_CUSTOM_DESC"] = "Управляйте своей библиотекой анимаций здесь. Используйте кнопку Добавить анимацию для настройки кастомных спрайт-листов."
@@ -6360,3 +6360,9 @@ L["OxedHub itself keeps the Effects sounds and the two Hello mascots, and is les
 L["Without a pack, a sound or animation from it is skipped with one line in chat saying which pack to install, and the trigger pickers only offer what can play."] = "Без пака его звук или анимация пропускается, а в чате одной строкой сказано, какой пак установить; в выборе для триггеров показывается только то, что может играть."
 L["Reaction Showcase on the main page uses the Hello mascots and Effects sounds."] = "Витрина реакций на главной странице использует маскоток Hello и звуки Effects."
 L["Animations in previews, the position preview, ActionHub and the pickers now also come from the Animations Pack."] = "Анимации в предпросмотрах, при выборе позиции, в ActionHub и в списках выбора теперь тоже берутся из Animations Pack."
+
+L["since %d %s %d"] = "с %d %s %d"
+
+-- Release 2.4.88
+L["Main page: the packs page's heading no longer covers its title, and the date line no longer runs under the pack logos."] = "Главная страница: заголовок страницы паков больше не наезжает на её название, а строка с датой не заходит под логотипы паков."
+L["Main page: the packs page is the first slide again, now that sounds and animations live in the packs."] = "Главная страница: страница паков снова первая, ведь звуки и анимации теперь живут в паках."

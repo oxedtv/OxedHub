@@ -1383,12 +1383,12 @@ function UI:CreateDashboardTab()
     end)
 
     -- ───────────────────────────────────────────────────────────────
-    -- CARD 1: RELEASE NOTES (RELEASE 2.4.87)
+    -- CARD 1: RELEASE NOTES (RELEASE 2.4.88)
     -- ───────────────────────────────────────────────────────────────
     local relTitle = card1:CreateFontString(nil, "OVERLAY", "QuestFont_Shadow_Huge")
     relTitle:SetPoint("TOP", card1, "TOP", 0, -12)
     relTitle:SetTextColor(1, 0.82, 0, 1)
-    relTitle:SetText(L["RELEASE_TITLE"] or "Release 2.4.87")
+    relTitle:SetText(L["RELEASE_TITLE"] or "Release 2.4.88")
     local rName, rHeight, rFlags = relTitle:GetFont()
     if rName then relTitle:SetFont(OxedHub:GetFont(rName), rHeight * 1.1, rFlags) end
 
@@ -1794,16 +1794,20 @@ function UI:CreateDashboardTab()
             daysLabel:SetText(left == 1 and L["DAY LEFT"] or L["DAYS LEFT"])
         else
             -- The day has come: no count any more, just where they are now.
+            -- The heading takes the number's place under the title: anchored to
+            -- an empty number it rose up over the title.
             bigDays:SetText("")
-            -- Longer than "DAY LEFT": a size smaller, so it stays clear of the pack tiles.
             Sized(daysLabel, 34, "THICKOUTLINE")
+            daysLabel:ClearAllPoints()
+            daysLabel:SetPoint("TOPLEFT", packsCard, "TOPLEFT", 55, -60)
             daysLabel:SetText(L["NOW IN THEIR OWN PACKS"])
         end
         local month = CALENDAR_FULLDATE_MONTH_NAMES and OxedHub.T(CALENDAR_FULLDATE_MONTH_NAMES[PACK_DEADLINE.month]) or L["December"]
         if left > 0 then
             untilLabel:SetText((L["until they leave OxedHub (%d %s %d)"]):format(PACK_DEADLINE.day, month, PACK_DEADLINE.year))
         else
-            untilLabel:SetText((L["since %d %s %d: install them and they connect by themselves"]):format(PACK_DEADLINE.day, month, PACK_DEADLINE.year))
+            -- Short: the band below says the rest, and a long line ran under the tiles.
+            untilLabel:SetText((L["since %d %s %d"]):format(PACK_DEADLINE.day, month, PACK_DEADLINE.year))
         end
         if both then
             bigDays:SetTextColor(0.25, 0.8, 0.3, 1)
@@ -1882,13 +1886,16 @@ function UI:CreateDashboardTab()
         -- button, until the packs are in or the player moves it back again.
         local at = OxedHubDB and OxedHubDB.globalSettings and OxedHubDB.globalSettings.packCardHidden
         local hidden = type(at) == "number" and (time() - at) < PACK_CARD_REST
+        -- Since the move itself the page is always first: "Got it" no longer
+        -- sends it back.
+        if DaysLeft() <= 0 then hidden = false end
         -- Shown: the packs page opens the slider, ahead of the Forever page.
         if hidden then
             cards[1], cards[2], cards[3] = foreverCard, card1, packsCard
         else
             cards[1], cards[2], cards[3] = packsCard, foreverCard, card1
         end
-        hideBtn:SetShown(not hidden)
+        hideBtn:SetShown(not hidden and DaysLeft() > 0)   -- nothing to put off after the move
         local w = sliderScroll:GetWidth()
         if not w or w <= 0 then w = defaultInnerW end
         for i, card in ipairs(cards) do
