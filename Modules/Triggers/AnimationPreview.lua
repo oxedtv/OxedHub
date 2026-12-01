@@ -179,7 +179,7 @@ local function PlayTile(tile, animate)
         return
     end
 
-    tile.art:SetTexture(anim.tgaPath)
+    tile.art:SetTexture(OxedHub.PackPath and OxedHub.PackPath(anim.tgaPath) or anim.tgaPath)
     tile.art:Show()
 
     local cols = anim.columns or math.ceil(math.sqrt(anim.frameCount or 1))

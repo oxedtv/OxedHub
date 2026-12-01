@@ -820,3 +820,26 @@ L["Instance Difficulty: a new look for the difficulty bar at entrances."] = "Ins
 L["Minimap Buttons: right-click opens the OxedHub window, Ctrl+click the options."] = "Minimap Buttons: clic derecho abre la ventana de OxedHub, Ctrl+clic las opciones."
 L["Roll Advisor and Object Glow are out of development."] = "Roll Advisor y Object Glow ya no están en desarrollo."
 L["BRes & Lust Tracker: no Lua error when the battle-res charges are hidden in combat."] = "BRes & Lust Tracker: sin error de Lua cuando las cargas de resurrección en combate están ocultas en combate."
+
+-- Sounds and animations moved to the packs
+L["|cff00ff00OxedHub:|r this sound is now in the OxedHub Sounds Pack. Install it from CurseForge to hear it again (/oxpacks)."] = "|cff00ff00OxedHub:|r este sonido está ahora en el OxedHub Sounds Pack. Instálalo desde CurseForge para volver a oírlo (/oxpacks)."
+L["|cff00ff00OxedHub:|r this animation is now in the OxedHub Animations Pack. Install it from CurseForge to see it again (/oxpacks)."] = "|cff00ff00OxedHub:|r esta animación está ahora en el OxedHub Animations Pack. Instálalo desde CurseForge para volver a verla (/oxpacks)."
+
+-- Release 2.4.87: sounds and animations now in the packs
+L["NOW IN THEIR OWN PACKS"] = "AHORA EN SUS PROPIOS PACKS"
+L["Now in their own packs"] = "Ahora en sus propios packs"
+L["since %d %s %d: install them and they connect by themselves"] = "desde el %d de %s de %d: instálalos y se conectan solos"
+L["From today OxedHub's sounds and animations are in two packs. Install both: they connect by themselves."] = "Desde hoy los sonidos y animaciones de OxedHub están en dos packs. Instala los dos: se conectan solos."
+L["•  Since 1 December, OxedHub's sounds are in the Sounds Pack and its animations in the Animations Pack."] = "•  Desde el 1 de diciembre, los sonidos de OxedHub están en el Sounds Pack y sus animaciones en el Animations Pack."
+L["•  Install both and they connect by themselves: every sound and animation you picked plays again, your triggers keep working, nothing to set up."] = "•  Instala los dos y se conectan solos: cada sonido y animación que elegiste vuelve a funcionar, tus detonantes siguen funcionando y no hay nada que configurar."
+L["•  Without them OxedHub keeps only the Effects sounds and the two Hello mascots."] = "•  Sin ellos, OxedHub solo conserva los sonidos de Effects y las dos mascotas Hello."
+L["Click a pack's link below, install it with CurseForge, then type /reload. Do it for both packs."] = "Haz clic en el enlace de un pack abajo, instálalo con CurseForge y escribe /reload. Hazlo con los dos packs."
+L["•  From today sounds and animations are in their own two packs."] = "•  Desde hoy los sonidos y animaciones están en sus propios dos packs."
+L["•  Install both: they connect by themselves, triggers keep working."] = "•  Instala los dos: se conectan solos y los detonantes siguen funcionando."
+L["•  OxedHub is now less than half the size it was."] = "•  OxedHub ahora pesa menos de la mitad que antes."
+L["•  New last week: dungeon teleports and Quality of Life automation."] = "•  Novedades de la semana pasada: teletransportes a mazmorras y automatización de Quality of Life."
+L["From today OxedHub's sounds are in the OxedHub Sounds Pack and its animations in the OxedHub Animations Pack. Install both from CurseForge and they connect by themselves: every sound and animation you picked plays again and your triggers keep working, with nothing to set up."] = "Desde hoy los sonidos de OxedHub están en el OxedHub Sounds Pack y sus animaciones en el OxedHub Animations Pack. Instala los dos desde CurseForge y se conectan solos: cada sonido y animación que elegiste vuelve a funcionar y tus detonantes siguen funcionando, sin configurar nada."
+L["OxedHub itself keeps the Effects sounds and the two Hello mascots, and is less than half the size it was."] = "OxedHub conserva los sonidos de Effects y las dos mascotas Hello, y pesa menos de la mitad que antes."
+L["Without a pack, a sound or animation from it is skipped with one line in chat saying which pack to install, and the trigger pickers only offer what can play."] = "Sin un pack, su sonido o animación se omite con una línea en el chat que dice qué pack instalar, y los selectores de detonantes solo ofrecen lo que puede reproducirse."
+L["Reaction Showcase on the main page uses the Hello mascots and Effects sounds."] = "El escaparate de reacciones de la página principal usa las mascotas Hello y los sonidos de Effects."
+L["Animations in previews, the position preview, ActionHub and the pickers now also come from the Animations Pack."] = "Las animaciones de las vistas previas, la vista de posición, ActionHub y los selectores ahora también vienen del Animations Pack."

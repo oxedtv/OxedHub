@@ -213,8 +213,15 @@ local function Fill(f)
     else
         f.days:SetText("")
         f.days:Hide()
-        f.daysLabel:SetText(L["The packs are out"])
-        f.message:SetText(L["Install both packs to get OxedHub's sounds and animations back!"])
+        f.daysLabel:SetText(L["Now in their own packs"])
+        f.message:SetText(L["From today OxedHub's sounds and animations are in two packs. Install both: they connect by themselves."])
+        -- Said as done, not as coming.
+        f.explain:SetText(table.concat({
+            L["•  Since 1 December, OxedHub's sounds are in the Sounds Pack and its animations in the Animations Pack."],
+            L["•  Install both and they connect by themselves: every sound and animation you picked plays again, your triggers keep working, nothing to set up."],
+            L["•  Without them OxedHub keeps only the Effects sounds and the two Hello mascots."],
+            "|cffffd100" .. L["Click a pack's link below, install it with CurseForge, then type /reload. Do it for both packs."] .. "|r",
+        }, "\n"))
     end
     local r, g, b = 1, 0.55, 0.1
     if left <= 3 then r, g, b = 0.9, 0.15, 0.1 end

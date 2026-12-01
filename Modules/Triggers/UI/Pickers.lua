@@ -162,7 +162,7 @@ function Triggers:ShowAnimationHoverPreview(anchorFrame, animId, animData)
     preview:SetHeight(boxH + 82)
 
     preview.info:SetText(string.format(L["%d FPS • %d frames • %s"], fps, maxFrames, aspect))
-    preview.animTex:SetTexture(animData.tgaPath)
+    preview.animTex:SetTexture(OxedHub.PackPath and OxedHub.PackPath(animData.tgaPath) or animData.tgaPath)
 
     preview.animData = animData
     preview.cols = cols
@@ -233,7 +233,9 @@ function Triggers:GetSoundOptions()
     end
     if OxedHub.GENERATED_SOUND_CATALOG then
         for id, data in pairs(OxedHub.GENERATED_SOUND_CATALOG) do
-            if not seen[id] then
+            -- A sound that left OxedHub is offered only with its pack installed.
+            local gone = OxedHub.PackMissing and OxedHub.PackMissing(data.filePath)
+            if not seen[id] and not gone then
                 seen[id] = true
                 table.insert(options, { label = data.name or id, value = id })
             end
@@ -439,8 +441,8 @@ function Triggers:RefreshPickerList(picker, actionType)
         for id, data in pairs(OxedHub.db.profile.animations or {}) do
             local label = data.name or id
             local passesSearch = (query == "" or string.find(normalizeSearchText(label), query, 1, true))
-            local passesFilter = true
-            if filter ~= "all" then
+            local passesFilter = not (OxedHub.PackMissing and OxedHub.PackMissing(data.tgaPath))
+            if passesFilter and filter ~= "all" then
                 local cat = OxedHub.Animations and OxedHub.Animations:GetAnimationCategory(id, data) or "users"
                 if filter == "oxed" then
                     passesFilter = (cat == "oxed" or cat == "male" or cat == "female")

@@ -154,7 +154,8 @@ end
 
 -- ── The Sounds Pack and the Animations Pack ──────────────────────────────────
 -- OxedHub's own sounds (Media\Sound) and animations (Media\Animations) also
--- ship as two packs, and are leaving the main addon. With a pack installed,
+-- ship as two packs, and left the main addon on 1 December 2026 (a small set
+-- stayed, KEPT_* below). With a pack installed,
 -- every path into those folders is answered from the pack instead -- at the
 -- moment it is played, so saved triggers keep their ids and paths untouched
 -- and nothing has to be set up again. Without the pack the path is returned
@@ -175,6 +176,47 @@ function OxedHub.PackPath(path)
         return anims.animationRoot .. path:sub(#MAIN_ANIM + 1)
     end
     return path
+end
+
+-- What stayed in OxedHub on 1 December 2026: the Effects sounds and the two
+-- Hello animations. Everything else in those two folders is in the packs only.
+local KEPT_SOUND_FOLDER = MAIN_SOUND .. "Effects\\"
+local KEPT_ANIMATIONS = {
+    [MAIN_ANIM .. "Oxed-female-Hello.png"] = true,
+    [MAIN_ANIM .. "Oxed-male-hello.png"] = true,
+}
+
+-- "sounds" or "animations" when this path is one that left OxedHub and its
+-- pack is not installed (so it cannot play), else nil. Takes the path as
+-- saved, before PackPath.
+function OxedHub.PackMissing(path)
+    if type(path) ~= "string" then return nil end
+    if path:sub(1, #MAIN_SOUND) == MAIN_SOUND then
+        if path:sub(1, #KEPT_SOUND_FOLDER) == KEPT_SOUND_FOLDER then return nil end
+        local pack = _G.OxedHubSoundsPack
+        if type(pack) == "table" and type(pack.soundRoot) == "string" then return nil end
+        return "sounds"
+    end
+    if path:sub(1, #MAIN_ANIM) == MAIN_ANIM then
+        if KEPT_ANIMATIONS[path] then return nil end
+        local pack = _G.OxedHubAnimationsPack
+        if type(pack) == "table" and type(pack.animationRoot) == "string" then return nil end
+        return "animations"
+    end
+    return nil
+end
+
+-- Says once a session, in chat, that something could not play because its
+-- pack is missing.
+local packMissingSaid = {}
+function OxedHub.SayPackMissing(which)
+    if not which or packMissingSaid[which] then return end
+    packMissingSaid[which] = true
+    if which == "sounds" then
+        print(L["|cff00ff00OxedHub:|r this sound is now in the OxedHub Sounds Pack. Install it from CurseForge to hear it again (/oxpacks)."])
+    else
+        print(L["|cff00ff00OxedHub:|r this animation is now in the OxedHub Animations Pack. Install it from CurseForge to see it again (/oxpacks)."])
+    end
 end
 
 function Sounds:ResolvePathOrId(pathOrId)
@@ -1006,6 +1048,12 @@ function Sounds:Play(soundIdOrPath, soundName, priority)
 
     if not filePath or filePath == "" then
         print(L["|cffff0000Oxed Hub:|r No sound file specified"])
+        return
+    end
+    -- Left OxedHub and its pack is not installed: nothing to play, say why once.
+    local missing = OxedHub.PackMissing(filePath)
+    if missing then
+        OxedHub.SayPackMissing(missing)
         return
     end
     filePath = OxedHub.PackPath(filePath)

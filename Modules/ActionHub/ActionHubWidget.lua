@@ -2619,7 +2619,7 @@ function ActionHub:RefreshWidgetForHub(hubIndex)
                     frame:SetParent(self)
                     frame:SetSize(self:GetWidth() * 2, self:GetHeight() * 2)
                     frame:SetFrameLevel(self:GetFrameLevel() + 10)
-                    frame.texture:SetTexture(animData.tgaPath)
+                    frame.texture:SetTexture(OxedHub.PackPath and OxedHub.PackPath(animData.tgaPath) or animData.tgaPath)
                     frame.currentFrame = 0
                     frame.animData = animData
                     frame:ClearAllPoints()

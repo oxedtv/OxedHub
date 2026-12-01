@@ -774,8 +774,6 @@ function UI:CreateSidebar()
         "Interface\\AddOns\\OxedHub\\Media\\Textures\\Buttons\\settings.png",
         "Interface\\AddOns\\OxedHub\\Media\\Textures\\Buttons\\about.png",
         "Interface\\AddOns\\OxedHub\\Media\\Textures\\Minimap\\o-oxed-minimap.tga",
-        "Interface\\AddOns\\OxedHub\\Media\\Tutorial\\tutorial-1.png",
-        "Interface\\AddOns\\OxedHub\\Media\\Tutorial\\tutorila-2.png",
     }
     for _, path in ipairs(staticTextures) do
         local preloadTex = preload:CreateTexture(nil, "OVERLAY")
@@ -1385,12 +1383,12 @@ function UI:CreateDashboardTab()
     end)
 
     -- ───────────────────────────────────────────────────────────────
-    -- CARD 1: RELEASE NOTES (RELEASE 2.4.86)
+    -- CARD 1: RELEASE NOTES (RELEASE 2.4.87)
     -- ───────────────────────────────────────────────────────────────
     local relTitle = card1:CreateFontString(nil, "OVERLAY", "QuestFont_Shadow_Huge")
     relTitle:SetPoint("TOP", card1, "TOP", 0, -12)
     relTitle:SetTextColor(1, 0.82, 0, 1)
-    relTitle:SetText(L["RELEASE_TITLE"] or "Release 2.4.86")
+    relTitle:SetText(L["RELEASE_TITLE"] or "Release 2.4.87")
     local rName, rHeight, rFlags = relTitle:GetFont()
     if rName then relTitle:SetFont(OxedHub:GetFont(rName), rHeight * 1.1, rFlags) end
 
@@ -1472,10 +1470,10 @@ function UI:CreateDashboardTab()
     -- describing features that shipped many versions ago -- so an update
     -- looked like nothing had changed. Keep it to what is actually new.
     local relLines = {
-        L["•  Sounds and animations move to their own packs: install both now."],
-        L["•  New, Midnight only: dungeon and raid teleports in Teleports."],
-        L["•  New: Quality of Life automation: cinematics, errors, boxes, combat log."],
-        L["•  Teleports puts a teleport cloak or ring on and takes it off again."],
+        L["•  From today sounds and animations are in their own two packs."],
+        L["•  Install both: they connect by themselves, triggers keep working."],
+        L["•  OxedHub is now less than half the size it was."],
+        L["•  New last week: dungeon teleports and Quality of Life automation."],
         L["•  Leave feedback with the button on the first page."],
         L["•  Grab either pack from CurseForge:"],
     }
@@ -1795,12 +1793,18 @@ function UI:CreateDashboardTab()
             bigDays:SetText(tostring(left))
             daysLabel:SetText(left == 1 and L["DAY LEFT"] or L["DAYS LEFT"])
         else
-            bigDays:SetText("0")
-            daysLabel:SetText(L["DAYS LEFT"])
+            -- The day has come: no count any more, just where they are now.
+            bigDays:SetText("")
+            -- Longer than "DAY LEFT": a size smaller, so it stays clear of the pack tiles.
+            Sized(daysLabel, 34, "THICKOUTLINE")
+            daysLabel:SetText(L["NOW IN THEIR OWN PACKS"])
         end
-        untilLabel:SetText((L["until they leave OxedHub (%d %s %d)"]):format(PACK_DEADLINE.day,
-            CALENDAR_FULLDATE_MONTH_NAMES and OxedHub.T(CALENDAR_FULLDATE_MONTH_NAMES[PACK_DEADLINE.month]) or L["December"],
-            PACK_DEADLINE.year))
+        local month = CALENDAR_FULLDATE_MONTH_NAMES and OxedHub.T(CALENDAR_FULLDATE_MONTH_NAMES[PACK_DEADLINE.month]) or L["December"]
+        if left > 0 then
+            untilLabel:SetText((L["until they leave OxedHub (%d %s %d)"]):format(PACK_DEADLINE.day, month, PACK_DEADLINE.year))
+        else
+            untilLabel:SetText((L["since %d %s %d: install them and they connect by themselves"]):format(PACK_DEADLINE.day, month, PACK_DEADLINE.year))
+        end
         if both then
             bigDays:SetTextColor(0.25, 0.8, 0.3, 1)
             daysLabel:SetTextColor(0.25, 0.8, 0.3, 1)
@@ -1820,7 +1824,7 @@ function UI:CreateDashboardTab()
             if left > 0 then
                 packWarning:SetText(L["Install both packs now, or OxedHub's sounds and animations will be gone!"])
             else
-                packWarning:SetText(L["Install both packs to get OxedHub's sounds and animations back!"])
+                packWarning:SetText(L["From today OxedHub's sounds and animations are in two packs. Install both: they connect by themselves."])
             end
             packWarning:SetTextColor(0.85, 0.1, 0.05, 1)
             warnBand.fill:SetColorTexture(0.6, 0.05, 0.02, 0.12)
@@ -1938,8 +1942,9 @@ function UI:CreateDashboardTab()
             label = L["TAB_SOUND"] or "Sound",
             defaultIcon = "Interface\\Icons\\INV_Misc_Horn_01",
             options = {
-                { value = "Dance", icon = "Interface\\Icons\\INV_Misc_Horn_01", sound = "Interface\\AddOns\\OxedHub\\Media\\Tutorial\\tutorial-1.mp3" },
-                { value = "Eat",   icon = "Interface\\Icons\\INV_Misc_Food_15", sound = "Interface\\AddOns\\OxedHub\\Media\\Tutorial\\tutorial-2.mp3" }
+                -- Effects sounds: they stayed in OxedHub when the rest moved to the Sounds Pack.
+                { value = "Drums",    icon = "Interface\\Icons\\INV_Misc_Horn_01", sound = "Interface\\AddOns\\OxedHub\\Media\\Sound\\Effects\\OxedHub_Drums.ogg" },
+                { value = "Applause", icon = "Interface\\Icons\\INV_Misc_Food_15", sound = "Interface\\AddOns\\OxedHub\\Media\\Sound\\Effects\\OxedHub_Applause.ogg" }
             }
         },
         {
@@ -1947,8 +1952,9 @@ function UI:CreateDashboardTab()
             label = L["TAB_ANIMATION"] or "Animation",
             defaultIcon = "Interface\\Icons\\Ability_Rogue_Sprint",
             options = {
-                { value = "Piggie",  icon = "Interface\\Icons\\Ability_Rogue_Sprint", texture = "Interface\\AddOns\\OxedHub\\Media\\Tutorial\\tutorial-1.png", cols = 20, rows = 19, totalFrames = 368 },
-                { value = "Goat",    icon = "Interface\\Icons\\INV_Pet_GnomereganHarvester", texture = "Interface\\AddOns\\OxedHub\\Media\\Tutorial\\tutorila-2.png", cols = 13, rows = 13, totalFrames = 160 }
+                -- The two Hello mascots, which stayed in OxedHub (5 x 5 frames each).
+                { value = "Female Hello", icon = "Interface\\Icons\\Ability_Rogue_Sprint", texture = "Interface\\AddOns\\OxedHub\\Media\\Animations\\Oxed-female-Hello.png", cols = 5, rows = 5, totalFrames = 25 },
+                { value = "Male Hello",   icon = "Interface\\Icons\\INV_Pet_GnomereganHarvester", texture = "Interface\\AddOns\\OxedHub\\Media\\Animations\\Oxed-male-hello.png", cols = 5, rows = 5, totalFrames = 25 }
             }
         },
         {

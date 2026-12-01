@@ -190,6 +190,8 @@ local function PlayLustSound(specificId)
     end
 
     if path then
+        -- From the Sounds Pack when the sound has moved there.
+        if OxedHub.PackPath then path = OxedHub.PackPath(path) end
         local willPlay, handle = PlaySoundFile(path, channel)
         if willPlay then
             activeSoundHandle = handle

@@ -375,6 +375,21 @@ return `notInterruptible` as a `<secret boolean>`.
   UI textures (`TargetFrameSpellBar.BorderShield:IsVisible()`) for Lua-side logic.
 
 
+## Sounds and animations live in the packs (since 1 December 2026)
+
+`Media\Sound\` keeps only `Effects\`, and `Media\Animations\` only the two
+Hello sheets; everything else is in `OxedHub_SoundsPack` / `OxedHub_AnimationsPack`,
+which mirror the old folders file for file. Saved triggers and
+`GeneratedSoundCatalog.lua` still name the old OxedHub paths on purpose:
+
+- Every path into those folders must pass through `OxedHub.PackPath(path)`
+  right before `PlaySoundFile` / `SetTexture`. A texture set straight from
+  `anim.tgaPath` shows nothing once the file is gone, pack or no pack.
+- `OxedHub.PackMissing(path)` says whether a path cannot play (moved, pack
+  absent); players and pickers use it to skip the entry, and
+  `OxedHub.SayPackMissing` says so in chat once a session.
+- The kept set is `KEPT_SOUND_FOLDER` / `KEPT_ANIMATIONS` in `Modules\Sounds.lua`.
+
 ## Sharing a module's settings
 
 The icon on a module card opens `Share:ShowModuleShare` (`Modules\ProfileShare.lua`):

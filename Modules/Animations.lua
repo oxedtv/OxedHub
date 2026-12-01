@@ -169,7 +169,7 @@ function Animations:StartPositionPreview(animData)
     self:StopPositionPreview()
     local frame = self.positionFrame
     if not frame or not frame.animTex or not animData then return end
-    frame.animTex:SetTexture(animData.tgaPath)
+    frame.animTex:SetTexture(OxedHub.PackPath and OxedHub.PackPath(animData.tgaPath) or animData.tgaPath)
     frame.animTex:Show()
 
     local cols = animData.columns or math.ceil(math.sqrt(animData.frameCount or 1))
@@ -2068,7 +2068,7 @@ function Animations:CreateAnimationRow(parent, id, anim)
     
     local previewTex = preview:CreateTexture(nil, "ARTWORK")
     previewTex:SetAllPoints()
-    previewTex:SetTexture(anim.tgaPath)
+    previewTex:SetTexture(OxedHub.PackPath and OxedHub.PackPath(anim.tgaPath) or anim.tgaPath)
     -- Show only the first frame based on sprite sheet grid
     local prevCols = anim.columns or math.ceil(math.sqrt(anim.frameCount or 25))
     local prevRows = anim.rows or prevCols
@@ -2575,6 +2575,14 @@ function Animations:PlayAnimationDirect(animData)
         return
     end
 
+    -- Left OxedHub and its pack is not installed: an empty frame would show,
+    -- so show nothing and say why once.
+    local missing = OxedHub.PackMissing and OxedHub.PackMissing(animData and animData.tgaPath)
+    if missing then
+        OxedHub.SayPackMissing(missing)
+        return
+    end
+
     local frame = self:AcquireAnimationFrame()
     if not frame then return end
 
@@ -2588,7 +2596,7 @@ function Animations:PlayAnimationDirect(animData)
         local scale = animData.isBuiltIn and (128 / animData.width) or 3
         frame:SetSize(animData.width * scale, animData.height * scale)
     end
-    frame.texture:SetTexture(animData.tgaPath)
+    frame.texture:SetTexture(OxedHub.PackPath and OxedHub.PackPath(animData.tgaPath) or animData.tgaPath)
     frame.currentFrame = 0
     frame.animData = animData
 

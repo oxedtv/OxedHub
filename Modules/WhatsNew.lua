@@ -70,6 +70,16 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.4.87",
+        lines = {
+            { "CHANGED", "From today OxedHub's sounds are in the OxedHub Sounds Pack and its animations in the OxedHub Animations Pack. Install both from CurseForge and they connect by themselves: every sound and animation you picked plays again and your triggers keep working, with nothing to set up.", "both" },
+            { "CHANGED", "OxedHub itself keeps the Effects sounds and the two Hello mascots, and is less than half the size it was.", "both" },
+            { "CHANGED", "Without a pack, a sound or animation from it is skipped with one line in chat saying which pack to install, and the trigger pickers only offer what can play.", "both" },
+            { "CHANGED", "Reaction Showcase on the main page uses the Hello mascots and Effects sounds.", "both" },
+            { "FIXED", "Animations in previews, the position preview, ActionHub and the pickers now also come from the Animations Pack.", "both" },
+        },
+    },
+    {
         version = "2.4.86",
         lines = {
             { "CHANGED", "Sounds and animations leave OxedHub for their own packs on 1 December. Install both packs from CurseForge and everything you picked keeps working. A reminder opens at login until both are installed.", "both" },
