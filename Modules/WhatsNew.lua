@@ -70,6 +70,19 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.4.90",
+        -- The wizard is news for everybody who already has the addon.
+        important = true,
+        lines = {
+            { "NEW", "Setup wizard: choose which parts of OxedHub you use (Triggers, Reactions, Toys, OxedRing, ActionHub, Modules) and which modules to switch on. What you leave out is hidden and stops running.", "both" },
+            { "NEW", "New players get the wizard at their first login. Everyone else finds a strip about it on the main page, and the Wizard button opens it any time.", "both" },
+            { "NEW", "Nothing is lost: your setup from before the wizard is kept, and Restore previous setup in the wizard (or /oxedhub wizard restore) brings it back.", "both" },
+            { "CHANGED", "Search, the minimap menu and icons, the main page and toy-mix keys leave out whatever you switched off in the wizard.", "both" },
+            { "CHANGED", "Main page: the first slide now introduces the wizard, with the pack links and their status beside it.", "both" },
+            { "FIXED", "Closing a game menu that showed a name in combat no longer raises an error.", "midnight" },
+        },
+    },
+    {
         version = "2.4.88",
         lines = {
             { "FIXED", "Main page: the packs page's heading no longer covers its title, and the date line no longer runs under the pack logos.", "both" },
@@ -1313,6 +1326,14 @@ local PATCH_GAP = 5
 function WhatsNew:ShouldShow()
     local db = Store()
     if not db or db.whatsNewDisabled then return false end
+
+    -- A new player gets the setup wizard at first login instead; the whole
+    -- history of releases would mean nothing to them. Counted as read, so
+    -- the next window is the next real release.
+    if db.wizardNewPlayer and OxedHub.Sections and not OxedHub.Sections:HasChosen() then
+        self:MarkSeen()
+        return false
+    end
 
     local current = CurrentVersion()
     if VersionValue(current) <= VersionValue(db.whatsNewSeenVersion) then

@@ -96,6 +96,9 @@ function MixKeys:Apply()
         return
     end
     ClearOverrideBindings(owner)
+    -- Toys left out in the setup wizard: no mix takes its key, so the key does
+    -- what the game has on it. The saved keys are kept for when Toys is back.
+    if OxedHub.Sections and not OxedHub.Sections:IsActive("Toys") then return end
     local keys, mixes = Keys(), Mixes()
     for name, key in pairs(keys) do
         if mixes[name] and type(key) == "string" and key ~= "" then

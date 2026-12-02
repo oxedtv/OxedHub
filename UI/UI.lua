@@ -1113,14 +1113,13 @@ function UI:CreateDashboardTab()
         { button = settingsBtn,  section = "Settings" },
     }
 
-    -- Opens the setup wizard again. Hidden until the wizard has been finished
-    -- once (UI:ApplySections decides).
+    -- Opens the setup wizard (UI:ApplySections shows it).
     do
     local systemBtn = CreateFrame("Button", nil, hero, "UIPanelButtonTemplate")
     ApplyRedButtonStyle(systemBtn)
     systemBtn:SetSize(90, 24)
     systemBtn:SetPoint("BOTTOMRIGHT", hero, "BOTTOMRIGHT", -14, 12)
-    systemBtn:SetText(L["System"])
+    systemBtn:SetText(L["Wizard"])
     systemBtn:SetScript("OnClick", function()
         if OxedHub.Wizard then
             OxedHub.Wizard:Show()
@@ -1128,13 +1127,54 @@ function UI:CreateDashboardTab()
     end)
     systemBtn:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-        GameTooltip:SetText(L["System"])
+        GameTooltip:SetText(L["Wizard"])
         GameTooltip:AddLine(L["Choose which parts of Oxed Hub you use."], 1, 1, 1, true)
         GameTooltip:Show()
     end)
     systemBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
     systemBtn:Hide()
     UI.systemBtn = systemBtn
+
+    -- A purple NEW tag centred above the button until the wizard has been
+    -- opened once (globalSettings.wizardOpened, set by Wizard:Show). Only the
+    -- text breathes; the tag's frame keeps its alpha.
+    local tag = CreateFrame("Frame", nil, systemBtn, "BackdropTemplate")
+    tag:SetSize(38, 16)
+    tag:SetPoint("BOTTOM", systemBtn, "TOP", 0, 3)   -- centred above the button
+    tag:SetFrameLevel(systemBtn:GetFrameLevel() + 5)
+    if tag.SetBackdrop then
+        tag:SetBackdrop({
+            bgFile = "Interface\\Buttons\\WHITE8X8",
+            edgeFile = "Interface\\Buttons\\WHITE8X8",
+            edgeSize = 1,
+        })
+        tag:SetBackdropColor(0.32, 0.08, 0.55, 0.97)
+        tag:SetBackdropBorderColor(0.85, 0.55, 1, 1)
+    end
+    -- A lighter top half gives the purple a little shine.
+    local shine = tag:CreateTexture(nil, "ARTWORK")
+    shine:SetPoint("TOPLEFT", tag, "TOPLEFT", 1, -1)
+    shine:SetPoint("TOPRIGHT", tag, "TOPRIGHT", -1, -1)
+    shine:SetHeight(7)
+    shine:SetColorTexture(0.75, 0.45, 1, 0.3)
+    local tagText = tag:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    tagText:SetPoint("CENTER", tag, "CENTER", 0, 0)
+    local tName, tSize = tagText:GetFont()
+    if tName then tagText:SetFont(OxedHub:GetFont(tName), tSize or 10, "OUTLINE") end
+    tagText:SetText("|cfff2d9ff" .. L["NEW"] .. "|r")
+    -- Wide enough for the word in any language ("НОВОЕ" is longer).
+    tag:SetWidth(math.max(38, math.ceil(tagText:GetStringWidth() or 0) + 12))
+    local ok, pulse = pcall(tagText.CreateAnimationGroup, tagText)
+    if ok and pulse then
+        pulse:SetLooping("BOUNCE")
+        local fade = pulse:CreateAnimation("Alpha")
+        fade:SetFromAlpha(1)
+        fade:SetToAlpha(0.35)
+        fade:SetDuration(0.7)
+        tag.pulse = pulse
+    end
+    tag:Hide()
+    UI.wizardNewTag = tag
     end
 
     local animSwitch = CreateFrame("CheckButton", nil, hero, "UICheckButtonTemplate")
@@ -1237,6 +1277,8 @@ function UI:CreateDashboardTab()
         GameTooltip:Show()
     end)
     modulesSwitch:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    -- Hidden with the Modules section (UI:ApplySections).
+    UI.modulesSwitch = modulesSwitch
 
     local statsRow = CreateFrame("Frame", nil, scrollChild)
     statsRow:SetPoint("TOPLEFT", hero, "BOTTOMLEFT", 0, -12)
@@ -1267,6 +1309,69 @@ function UI:CreateDashboardTab()
     summaryText:SetJustifyH("LEFT")
     summaryText:SetTextColor(0.72, 0.72, 0.72, 1)
     summaryText:SetText(L["DASHBOARD_SUMMARY_TEXT"])
+    UI.dashboardSummary = summaryText
+
+    -- For players who used Oxed Hub before the setup wizard existed: a strip
+    -- in the place of the summary line saying the wizard is there, until they
+    -- go through it or close the strip (UI:RefreshWizardBanner decides). New
+    -- players get the wizard itself at first login and never see this.
+    do
+    local banner = CreateFrame("Frame", nil, scrollChild, "BackdropTemplate")
+    banner:SetPoint("TOPLEFT", statsRow, "BOTTOMLEFT", 0, -6)
+    banner:SetPoint("TOPRIGHT", statsRow, "BOTTOMRIGHT", 0, -6)
+    banner:SetHeight(44)
+    banner:SetBackdrop({
+        edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Gold-Border",
+        tile = false, edgeSize = 16,
+        insets = { left = 4, right = 4, top = 4, bottom = 4 },
+    })
+    local fill = banner:CreateTexture(nil, "BACKGROUND")
+    fill:SetPoint("TOPLEFT", banner, "TOPLEFT", 4, -4)
+    fill:SetPoint("BOTTOMRIGHT", banner, "BOTTOMRIGHT", -4, 4)
+    fill:SetColorTexture(0.16, 0.11, 0.03, 0.92)
+
+    local icon = banner:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(30, 30)
+    icon:SetPoint("LEFT", banner, "LEFT", 12, 0)
+    icon:SetTexture("Interface\\AddOns\\OxedHub\\Media\\Textures\\logo\\128.png")
+
+    -- The close button is set by hand: the template's own click goes through
+    -- HideUIPanel, which does nothing in combat.
+    local close = CreateFrame("Button", nil, banner, "UIPanelCloseButton")
+    close:SetSize(26, 26)
+    close:SetPoint("RIGHT", banner, "RIGHT", -6, 0)
+    close:SetScript("OnClick", function()
+        local gs = OxedHubDB and OxedHubDB.globalSettings
+        if type(gs) == "table" then gs.wizardBannerClosed = true end
+        UI:RefreshWizardBanner()
+    end)
+    close:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(L["Hide this"])
+        GameTooltip:AddLine(L["The wizard stays on the Wizard button above."], 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    close:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    local open = CreateFrame("Button", nil, banner, "UIPanelButtonTemplate")
+    ApplyRedButtonStyle(open)
+    open:SetSize(150, 24)
+    open:SetPoint("RIGHT", close, "LEFT", -8, 0)
+    open:SetText(L["Open the wizard"])
+    open:SetScript("OnClick", function()
+        if OxedHub.Wizard then OxedHub.Wizard:Show(1) end
+    end)
+
+    local text = banner:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    text:SetPoint("LEFT", icon, "RIGHT", 12, 0)
+    text:SetPoint("RIGHT", open, "LEFT", -14, 0)
+    text:SetJustifyH("LEFT")
+    text:SetText("|cffffd100" .. L["New: setup wizard."] .. "|r  "
+        .. L["Choose which parts of Oxed Hub you use and hide the rest. Nothing is deleted, and you can go back."])
+
+    banner:Hide()
+    UI.wizardBanner = banner
+    end
 
     -- ═══════════════════════════════════════════════════════════════
     -- ═══════════════════════════════════════════════════════════════
@@ -1383,12 +1488,12 @@ function UI:CreateDashboardTab()
     end)
 
     -- ───────────────────────────────────────────────────────────────
-    -- CARD 1: RELEASE NOTES (RELEASE 2.4.88)
+    -- CARD 1: RELEASE NOTES (RELEASE 2.4.90)
     -- ───────────────────────────────────────────────────────────────
     local relTitle = card1:CreateFontString(nil, "OVERLAY", "QuestFont_Shadow_Huge")
     relTitle:SetPoint("TOP", card1, "TOP", 0, -12)
     relTitle:SetTextColor(1, 0.82, 0, 1)
-    relTitle:SetText(L["RELEASE_TITLE"] or "Release 2.4.88")
+    relTitle:SetText(L["RELEASE_TITLE"] or "Release 2.4.90")
     local rName, rHeight, rFlags = relTitle:GetFont()
     if rName then relTitle:SetFont(OxedHub:GetFont(rName), rHeight * 1.1, rFlags) end
 
@@ -1470,11 +1575,11 @@ function UI:CreateDashboardTab()
     -- describing features that shipped many versions ago -- so an update
     -- looked like nothing had changed. Keep it to what is actually new.
     local relLines = {
-        L["•  From today sounds and animations are in their own two packs."],
-        L["•  Install both: they connect by themselves, triggers keep working."],
-        L["•  OxedHub is now less than half the size it was."],
-        L["•  New last week: dungeon teleports and Quality of Life automation."],
-        L["•  Leave feedback with the button on the first page."],
+        L["•  New: the setup wizard. Choose the parts of OxedHub you use."],
+        L["•  Whatever you leave out is hidden and stops running."],
+        L["•  Nothing is deleted: Restore previous setup brings it all back."],
+        L["•  Open it with the Wizard button at the top of this page."],
+        L["•  Sounds and animations live in their own two packs."],
         L["•  Grab either pack from CurseForge:"],
     }
 
@@ -1550,6 +1655,10 @@ function UI:CreateDashboardTab()
             if not OxedHub.IsMainline then
                 mythicBtn:Hide()
                 kickSyncBtn:Hide()
+            else
+                -- Both lead into a module: hidden with the Modules section
+                -- (UI:ApplySections).
+                UI.moduleLinkButtons = { mythicBtn, kickSyncBtn }
             end
         end
     end
@@ -1628,24 +1737,13 @@ function UI:CreateDashboardTab()
     foreverLogo:SetTexture("Interface\\AddOns\\OxedHub\\Media\\Textures\\logo\\WoWForever.tga")
 
     -- ───────────────────────────────────────────────────────────────
-    -- CARD 0: SOUNDS AND ANIMATIONS MOVE TO THEIR OWN PACKS
+    -- CARD 0: THE SETUP WIZARD, AND THE TWO PACKS BESIDE IT
     -- ───────────────────────────────────────────────────────────────
-    -- A countdown in days to the release that takes them out of OxedHub.
-    -- The date and the count live in WhatsNew.lua, whose header shows them too.
-    local PACK_DEADLINE = OxedHub.PackMove.deadline
+    -- The left side announces the setup wizard; the right keeps the two
+    -- packs (logo, link, installed or not), with one band saying whether
+    -- both are in. The pack date and count live in WhatsNew.lua.
     local DaysLeft = OxedHub.PackMove.DaysLeft
     local PACK_CARD_REST = 10 * 86400   -- "Got it, hide this" lasts ten days
-
-    local packTitle = packsCard:CreateFontString(nil, "OVERLAY", "QuestFont_Shadow_Huge")
-    packTitle:SetPoint("TOPLEFT", packsCard, "TOPLEFT", 55, -14)
-    packTitle:SetTextColor(1, 0.82, 0, 1)
-    packTitle:SetText(L["Sounds & Animations get their own packs"])
-
-    local bigDays = packsCard:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
-    bigDays:SetPoint("TOPLEFT", packsCard, "TOPLEFT", 55, -52)
-    local bName = bigDays:GetFont()
-    if bName then bigDays:SetFont(OxedHub:GetFont(bName), 72, "THICKOUTLINE") end
-    bigDays:SetTextColor(1, 0.55, 0.1, 1)
 
     -- Resizes a font string, keeping its typeface (Arabic gets its own).
     local function Sized(fs, size, flags)
@@ -1653,27 +1751,54 @@ function UI:CreateDashboardTab()
         if name then fs:SetFont(OxedHub:GetFont(name), size, flags or "") end
     end
 
-    -- "DAY LEFT" as loud as the number beside it.
-    local daysLabel = packsCard:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
-    daysLabel:SetPoint("BOTTOMLEFT", bigDays, "BOTTOMRIGHT", 14, 8)
-    Sized(daysLabel, 44, "THICKOUTLINE")
-    daysLabel:SetTextColor(0.9, 0.15, 0.1, 1)
+    local packTitle = packsCard:CreateFontString(nil, "OVERLAY", "QuestFont_Shadow_Huge")
+    -- The block starts level with the pack logos on the right (-45).
+    packTitle:SetPoint("TOPLEFT", packsCard, "TOPLEFT", 55, -42)
+    packTitle:SetTextColor(1, 0.82, 0, 1)
+    packTitle:SetText(L["New: the setup wizard"])
 
-    local untilLabel = packsCard:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    untilLabel:SetPoint("TOPLEFT", daysLabel, "BOTTOMLEFT", 0, -4)
-    Sized(untilLabel, 16)
-    untilLabel:SetTextColor(0.25, 0.2, 0.17, 1)
-    untilLabel:SetShadowOffset(0, 0)
+    local wizHeading = packsCard:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+    wizHeading:SetPoint("TOPLEFT", packsCard, "TOPLEFT", 55, -70)
+    wizHeading:SetPoint("TOPRIGHT", packsCard, "TOPRIGHT", -372, -70)
+    wizHeading:SetJustifyH("LEFT")
+    Sized(wizHeading, 26, "THICKOUTLINE")
+    wizHeading:SetTextColor(1, 0.55, 0.1, 1)
+    wizHeading:SetText(L["SET UP OXED HUB YOUR WAY"])
 
-    -- What happens if nothing is done: a tinted band with a coloured bar on
-    -- its left, red until both packs are in, then green. It runs up to the
-    -- pack tiles on the right (they start 355 in from that edge), so a
-    -- narrow window wraps the text rather than running under them.
-    -- Coloured and filled in UpdatePackCountdown.
+    local wizText = packsCard:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    wizText:SetPoint("TOPLEFT", wizHeading, "BOTTOMLEFT", 0, -10)
+    wizText:SetPoint("TOPRIGHT", wizHeading, "BOTTOMRIGHT", 0, -10)
+    wizText:SetJustifyH("LEFT")
+    Sized(wizText, 15)
+    wizText:SetTextColor(0.22, 0.16, 0.12, 1)
+    wizText:SetShadowOffset(0, 0)
+    wizText:SetText(L["Choose the parts of Oxed Hub you use and the modules you want. The rest is hidden from the menus, not deleted, and your current setup is saved first, so you can always go back."])
+
+    local wizBtn = CreateFrame("Button", nil, packsCard, "UIPanelButtonTemplate")
+    wizBtn:SetSize(170, 26)
+    wizBtn:SetPoint("TOPLEFT", wizText, "BOTTOMLEFT", 0, -10)
+    wizBtn:SetText(L["Open the wizard"])
+    if ApplyRedButtonStyle then ApplyRedButtonStyle(wizBtn) end
+    wizBtn:SetScript("OnClick", function()
+        if OxedHub.Wizard then OxedHub.Wizard:Show(1) end
+    end)
+    wizBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine(L["Open the wizard"], 1, 0.82, 0)
+        GameTooltip:AddLine(L["It is also on the Wizard button at the top of the Dashboard."], 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    wizBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    -- Where the packs stand: a tinted band with a coloured bar on its left,
+    -- red until both packs are in, then green. It runs up to the pack tiles
+    -- (they start 355 in from the right edge). Filled in UpdatePackCountdown.
     local warnBand = CreateFrame("Frame", nil, packsCard)
-    warnBand:SetPoint("TOPLEFT", packsCard, "TOPLEFT", 52, -150)
-    warnBand:SetPoint("TOPRIGHT", packsCard, "TOPRIGHT", -372, -150)
-    warnBand:SetHeight(70)
+    -- Both corners hang from the text above: the button (26 high, 10 under
+    -- it) and a 14 gap make the 50.
+    warnBand:SetPoint("TOPLEFT", wizText, "BOTTOMLEFT", -3, -50)
+    warnBand:SetPoint("TOPRIGHT", wizText, "BOTTOMRIGHT", 0, -50)
+    warnBand:SetHeight(36)
     warnBand.fill = warnBand:CreateTexture(nil, "BACKGROUND")
     warnBand.fill:SetAllPoints()
     warnBand.bar = warnBand:CreateTexture(nil, "ARTWORK")
@@ -1682,65 +1807,39 @@ function UI:CreateDashboardTab()
     warnBand.bar:SetWidth(5)
 
     local packWarning = warnBand:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
-    packWarning:SetPoint("TOPLEFT", warnBand, "TOPLEFT", 18, -10)
-    packWarning:SetPoint("TOPRIGHT", warnBand, "TOPRIGHT", -12, -10)
+    packWarning:SetPoint("TOPLEFT", warnBand, "TOPLEFT", 16, -9)
+    packWarning:SetPoint("TOPRIGHT", warnBand, "TOPRIGHT", -12, -9)
     packWarning:SetJustifyH("LEFT")
-    Sized(packWarning, 21, "OUTLINE")
+    Sized(packWarning, 15, "OUTLINE")
 
-    -- How to do it, in one plain line under the band.
+    -- How to get them, in one plain line under the band, while one is missing.
     local packHowTo = packsCard:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    packHowTo:SetPoint("TOPLEFT", warnBand, "BOTTOMLEFT", 6, -12)
-    packHowTo:SetPoint("TOPRIGHT", warnBand, "TOPRIGHT", 0, -12)
+    packHowTo:SetPoint("TOPLEFT", warnBand, "BOTTOMLEFT", 6, -8)
+    packHowTo:SetPoint("TOPRIGHT", warnBand, "BOTTOMRIGHT", 0, -8)
     packHowTo:SetJustifyH("LEFT")
-    Sized(packHowTo, 15)
+    Sized(packHowTo, 13)
     packHowTo:SetTextColor(0.22, 0.16, 0.12, 1)
     packHowTo:SetShadowOffset(0, 0)
     packHowTo:SetText(L["Click a pack's link on the right, install it with CurseForge, then type /reload. Do it for both packs."])
 
-    -- The number and "DAY LEFT" breathe in the last three days.
-    local pulse = bigDays:CreateAnimationGroup()
-    pulse:SetLooping("BOUNCE")
-    local fade = pulse:CreateAnimation("Alpha")
-    fade:SetFromAlpha(1)
-    fade:SetToAlpha(0.55)
-    fade:SetDuration(0.9)
-    fade:SetSmoothing("IN_OUT")
-    local pulse2 = daysLabel:CreateAnimationGroup()
-    pulse2:SetLooping("BOUNCE")
-    local fade2 = pulse2:CreateAnimation("Alpha")
-    fade2:SetFromAlpha(1)
-    fade2:SetToAlpha(0.55)
-    fade2:SetDuration(0.9)
-    fade2:SetSmoothing("IN_OUT")
-
+    -- The details of the move sit in the band's tooltip.
     local packLines = {
         L["•  To make OxedHub lighter, its sounds and animations move into two packs."],
         L["•  A small set stays in OxedHub; the rest leaves it when the timer runs out."],
         L["•  Install the packs and every sound and animation you picked switches over"],
         L["    by itself. Your triggers keep working and there is nothing to set up again."],
     }
-    -- The details sit behind an (i) beside the date, so the card says only
-    -- the one thing that matters: install the packs.
-    local info = CreateFrame("Button", nil, packsCard)
-    info:SetSize(22, 22)
-    info:SetPoint("LEFT", untilLabel, "RIGHT", 8, 0)
-    local infoIcon = info:CreateTexture(nil, "ARTWORK")
-    infoIcon:SetAllPoints()
-    infoIcon:SetTexture("Interface\\Common\\help-i")
-    local infoHl = info:CreateTexture(nil, "HIGHLIGHT")
-    infoHl:SetAllPoints()
-    infoHl:SetTexture("Interface\\Common\\help-i")
-    infoHl:SetBlendMode("ADD")
-    info:SetScript("OnEnter", function(self)
+    warnBand:EnableMouse(true)
+    warnBand:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:AddLine(L["Sounds & Animations get their own packs"], 1, 0.82, 0)
         GameTooltip:AddLine(packLines[1], 1, 1, 1, true)
         GameTooltip:AddLine(packLines[2], 1, 1, 1, true)
-        -- The last bullet was split over two lines to fit the card.
+        -- The last bullet was split over two lines to fit the old card.
         GameTooltip:AddLine(packLines[3] .. " " .. (packLines[4]:gsub("^%s+", "")), 1, 1, 1, true)
         GameTooltip:Show()
     end)
-    info:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    warnBand:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     -- The two packs: logo, link, and whether it is already installed.
     local packStatus = {}
@@ -1789,46 +1888,17 @@ function UI:CreateDashboardTab()
     function UI:UpdatePackCountdown()
         local left = DaysLeft()
         local both = type(_G[PACKS.sounds.global]) == "table" and type(_G[PACKS.animations.global]) == "table"
-        if left > 0 then
-            bigDays:SetText(tostring(left))
-            daysLabel:SetText(left == 1 and L["DAY LEFT"] or L["DAYS LEFT"])
-        else
-            -- The day has come: no count any more, just where they are now.
-            -- The heading takes the number's place under the title: anchored to
-            -- an empty number it rose up over the title.
-            bigDays:SetText("")
-            Sized(daysLabel, 34, "THICKOUTLINE")
-            daysLabel:ClearAllPoints()
-            daysLabel:SetPoint("TOPLEFT", packsCard, "TOPLEFT", 55, -60)
-            daysLabel:SetText(L["NOW IN THEIR OWN PACKS"])
-        end
-        local month = CALENDAR_FULLDATE_MONTH_NAMES and OxedHub.T(CALENDAR_FULLDATE_MONTH_NAMES[PACK_DEADLINE.month]) or L["December"]
-        if left > 0 then
-            untilLabel:SetText((L["until they leave OxedHub (%d %s %d)"]):format(PACK_DEADLINE.day, month, PACK_DEADLINE.year))
-        else
-            -- Short: the band below says the rest, and a long line ran under the tiles.
-            untilLabel:SetText((L["since %d %s %d"]):format(PACK_DEADLINE.day, month, PACK_DEADLINE.year))
-        end
         if both then
-            bigDays:SetTextColor(0.25, 0.8, 0.3, 1)
-            daysLabel:SetTextColor(0.25, 0.8, 0.3, 1)
-            packWarning:SetText(L["Both packs are installed. Your sounds and animations are safe."])
+            packWarning:SetText(L["Sounds and animations are in their own packs. Both are installed."])
             packWarning:SetTextColor(0.2, 0.65, 0.25, 1)
             warnBand.fill:SetColorTexture(0.15, 0.55, 0.2, 0.14)
             warnBand.bar:SetColorTexture(0.2, 0.65, 0.25, 1)
             packHowTo:Hide()
         else
-            if left <= 3 then
-                bigDays:SetTextColor(0.9, 0.15, 0.1, 1)
-                daysLabel:SetTextColor(0.9, 0.15, 0.1, 1)
-            else
-                bigDays:SetTextColor(1, 0.55, 0.1, 1)
-                daysLabel:SetTextColor(1, 0.55, 0.1, 1)
-            end
             if left > 0 then
                 packWarning:SetText(L["Install both packs now, or OxedHub's sounds and animations will be gone!"])
             else
-                packWarning:SetText(L["From today OxedHub's sounds and animations are in two packs. Install both: they connect by themselves."])
+                packWarning:SetText(L["Sounds and animations are now in two packs. Install both on the right."])
             end
             packWarning:SetTextColor(0.85, 0.1, 0.05, 1)
             warnBand.fill:SetColorTexture(0.6, 0.05, 0.02, 0.12)
@@ -1836,13 +1906,7 @@ function UI:CreateDashboardTab()
             packHowTo:Show()
         end
         -- The band fits its text, one line or two.
-        warnBand:SetHeight(math.ceil(packWarning:GetStringHeight() or 26) + 20)
-        -- Pulse in the last three days, while something is still missing.
-        if not both and left > 0 and left <= 3 then
-            if not pulse:IsPlaying() then pulse:Play() pulse2:Play() end
-        elseif pulse:IsPlaying() then
-            pulse:Stop() pulse2:Stop()
-        end
+        warnBand:SetHeight(math.ceil(packWarning:GetStringHeight() or 16) + 18)
         for key, fs in pairs(packStatus) do
             if type(_G[PACKS[key].global]) == "table" then
                 fs:SetText(L["|cff20a020Installed|r"])
@@ -2767,24 +2831,47 @@ function UI:CreateDashboardTab()
     local targetScroll = 0
     local scrollSpeed = 10
 
+    -- The guide of a section left out in the setup wizard is skipped: the
+    -- arrows step over it, its dot goes, and the card is blank if a slide
+    -- passes it on the way.
+    local CARD_SECTION = { [6] = "ActionHub", [7] = "OxedRing" }
+    local function CardAllowed(i)
+        local key = CARD_SECTION[i]
+        return not key or not OxedHub.Sections or OxedHub.Sections:IsEnabled(key)
+    end
+    -- The nearest card that may be shown, from `from` in direction `dir`
+    -- (not counting `from` itself), or nil.
+    local function NextAllowed(from, dir)
+        local i = from + dir
+        while i >= 1 and i <= numCards do
+            if CardAllowed(i) then return i end
+            i = i + dir
+        end
+        return nil
+    end
+
     function UI:SetDashboardCard(idx, smooth)
         if idx < 1 or idx > numCards then return end
+        if not CardAllowed(idx) then
+            idx = NextAllowed(idx, 1) or NextAllowed(idx, -1)
+            if not idx then return end
+        end
         activeCardIndex = idx
 
         if idx == 6 and UI.UpdateActionHubCardState then
             UI:UpdateActionHubCardState()
         end
-        
+
         -- Update Arrows visibility/state
-        if idx == 1 then
+        if not NextAllowed(idx, -1) then
             prevBtn:Disable()
             prevBtn:SetAlpha(0.2)
         else
             prevBtn:Enable()
             prevBtn:SetAlpha(1.0)
         end
-        
-        if idx == numCards then
+
+        if not NextAllowed(idx, 1) then
             nextBtn:Disable()
             nextBtn:SetAlpha(0.2)
         else
@@ -2839,14 +2926,34 @@ function UI:CreateDashboardTab()
 
     -- Hook arrow buttons
     prevBtn:SetScript("OnClick", function()
-        UI:SetDashboardCard(activeCardIndex - 1, true)
+        local idx = NextAllowed(activeCardIndex, -1)
+        if idx then UI:SetDashboardCard(idx, true) end
     end)
     nextBtn:SetScript("OnClick", function()
-        UI:SetDashboardCard(activeCardIndex + 1, true)
+        local idx = NextAllowed(activeCardIndex, 1)
+        if idx then UI:SetDashboardCard(idx, true) end
     end)
+
+    -- After the sections change (UI:ApplySections): the dots of the cards
+    -- that may be shown, centred again, and the slider off a card that went.
+    function UI:RefreshDashboardCards()
+        local shown = {}
+        for i, dot in ipairs(dots) do
+            local allowed = CardAllowed(i)
+            dot:SetShown(allowed)
+            cards[i]:SetShown(allowed)
+            if allowed then shown[#shown + 1] = dot end
+        end
+        for n, dot in ipairs(shown) do
+            dot:ClearAllPoints()
+            dot:SetPoint("CENTER", dotsContainer, "CENTER", (n - (#shown + 1) / 2) * 20, 0)
+        end
+        self:SetDashboardCard(activeCardIndex, false)
+    end
 
     -- Initialize Slider State
     UI:SetDashboardCard(1, false)
+    UI:RefreshDashboardCards()
     UI:UpdateDashboardSliderStats()
 
     -- Update scroll child height to fit the new showcase card
@@ -6438,11 +6545,26 @@ function UI:ApplySections()
         end
     end
 
-    -- The button appears once the wizard has been finished or skipped: until
-    -- then the wizard offers itself, and there is nothing to come back to.
+    -- Always there: the wizard offers itself only once, and only to new
+    -- players, so this is the way back in for everybody else.
     if self.systemBtn then
-        self.systemBtn:SetShown(S ~= nil and S:HasChosen())
+        self.systemBtn:SetShown(S ~= nil)
     end
+    self:RefreshWizardBanner()
+    self:RefreshWizardNewTag()
+
+    -- Things on the Dashboard that belong to a section go with it.
+    local modulesOn = (not S) or S:IsEnabled("Modules")
+    if self.modulesSwitch then
+        self.modulesSwitch:SetShown(modulesOn)
+    end
+    for _, button in ipairs(self.moduleLinkButtons or {}) do
+        button:SetShown(modulesOn)
+    end
+    if self.RefreshDashboardCards then
+        self:RefreshDashboardCards()
+    end
+
     if self.addModulesBtn then
         local API = OxedHub.ModuleAPI
         self.addModulesBtn:SetShown(API ~= nil and API.HasModulePicks ~= nil and API:HasModulePicks())
@@ -6450,6 +6572,37 @@ function UI:ApplySections()
 
     if S and contentArea and sidebar and not S:IsEnabled(currentTab) then
         self:ShowTab("Dashboard")
+    end
+end
+
+-- The NEW tag on the Wizard button, until the wizard has been opened once.
+function UI:RefreshWizardNewTag()
+    local tag = self.wizardNewTag
+    if not tag then return end
+    local gs = type(OxedHubDB) == "table" and OxedHubDB.globalSettings
+    local show = type(gs) == "table" and not gs.wizardOpened
+    if show then
+        tag:Show()
+        if tag.pulse and not tag.pulse:IsPlaying() then tag.pulse:Play() end
+    else
+        if tag.pulse then tag.pulse:Stop() end
+        tag:Hide()
+    end
+end
+
+-- The Dashboard's strip announcing the setup wizard: for a player who had
+-- Oxed Hub before the wizard came (not a new one), has not been through it,
+-- and has not closed the strip. It takes the summary line's place.
+function UI:RefreshWizardBanner()
+    local banner = self.wizardBanner
+    if not banner then return end
+    local S = OxedHub.Sections
+    local gs = type(OxedHubDB) == "table" and OxedHubDB.globalSettings
+    local show = S ~= nil and not S:HasChosen() and type(gs) == "table"
+        and not gs.wizardNewPlayer and not gs.wizardBannerClosed
+    banner:SetShown(show and true or false)
+    if self.dashboardSummary then
+        self.dashboardSummary:SetShown(not show)
     end
 end
 
@@ -6466,6 +6619,14 @@ function UI:SetWizardMode(on)
         if contentArea.Dashboard then
             contentArea.Dashboard:Hide()
         end
+    end
+
+    -- The window's search sits over the wizard's top edge and would jump to
+    -- pages the wizard keeps shut, so it is away while the wizard is up.
+    if self.searchBox then
+        if on then self.searchBox:ClearFocus() end
+        local holder = self.searchBox:GetParent()
+        if holder then holder:SetShown(not on) end
     end
 
     for _, tabName in ipairs(sidebar.tabOrder or {}) do

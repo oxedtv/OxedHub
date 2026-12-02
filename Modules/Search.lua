@@ -197,6 +197,21 @@ function Search:Search(query)
         end
     end
     
+    -- Each result opens its page (triggers their own, the rest Reactions); a
+    -- page left out in the setup wizard is not offered.
+    local S = OxedHub.Sections
+    if S then
+        local kept = {}
+        for _, result in ipairs(results) do
+            local section = result.category == "Triggers" and "Triggers" or "Reactions"
+            local toyOff = result.category == "Toys" and not S:IsEnabled("Toys")
+            if S:IsEnabled(section) and not toyOff then
+                kept[#kept + 1] = result
+            end
+        end
+        results = kept
+    end
+
     -- Sort results by type then name
     table.sort(results, function(a, b)
         if a.type ~= b.type then

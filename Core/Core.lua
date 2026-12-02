@@ -806,6 +806,12 @@ function Core:Bootstrap()
         OxedHubDB = {}
     end
 
+    -- A first install: no profiles yet, and no single profile from the old
+    -- layout either. (The profiler may already have made OxedHubDB itself, so
+    -- an empty table is not the test.) Such an account gets the setup wizard
+    -- the first time it opens the window (UI\Wizard.lua, OfferFirstRun).
+    local freshInstall = not OxedHubDB.profiles and not OxedHubDB.profile
+
     -- ── Multi-profile bootstrap ──────────────────────────────────────────
     -- Migrate legacy single-profile DB into the profiles system.
     if not OxedHubDB.profiles then
@@ -821,6 +827,9 @@ function Core:Bootstrap()
     local seededProfiles = SeedBuiltInProfiles()
     CleanupAccidentalSeededProfiles()
     EnsureGlobalSettings()
+    if freshInstall then
+        OxedHubDB.globalSettings.wizardNewPlayer = true
+    end
     ApplyBuiltInProfileMetadata()
 
     -- Let the bundled profiles go.
@@ -3245,6 +3254,29 @@ function Core:HandleSlashCommand(msg)
             if OxedHub.Wizard and OxedHub.Wizard.OfferReload then
                 OxedHub.Wizard:OfferReload()
             end
+        elseif rest == "banner" then
+            -- For testing: forget the choice as "reset" does, but as a player
+            -- who had the addon before the wizard, so the Dashboard shows the
+            -- wizard's strip instead of the wizard opening by itself.
+            if OxedHub.Sections then
+                OxedHub.Sections:Reset()
+            end
+            local gs = OxedHubDB and OxedHubDB.globalSettings
+            if type(gs) == "table" then
+                gs.wizardNewPlayer = nil
+                gs.wizardBannerClosed = nil
+            end
+            if OxedHub.UI and OxedHub.UI.ApplySections then
+                OxedHub.UI:ApplySections()
+            end
+            if OxedHub.Wizard and OxedHub.Wizard.OfferReload then
+                OxedHub.Wizard:OfferReload()
+            end
+        elseif rest == "restore" or rest == "undo" then
+            -- Back to the setup from before the wizard, if one was kept.
+            if OxedHub.Wizard and OxedHub.Wizard.ConfirmRestore then
+                OxedHub.Wizard:ConfirmRestore()
+            end
         elseif OxedHub.Wizard then
             OxedHub.Wizard:Show(1)
         end
@@ -3712,10 +3744,22 @@ local function TraverseMenuAndApplyFont(frame, font)
     TraverseFrameAndApplyFont(frame, font)
 end
 
--- Hook new Retail Menu system dropdowns
-if Menu and Menu.ModifyMenu and MenuInputContext and MenuInputContext.OnShow then
-    Menu.ModifyMenu("*", function(owner, rootDescription, contextData)
-        if OxedHub.db and OxedHub.db.profile and OxedHub.db.profile.settings and OxedHub.db.profile.settings.language == "arAR" then
+-- Hook new Retail Menu system dropdowns. Same story as the tooltip hook above:
+-- a ModifyMenu("*") callback runs inside the building of every menu in the
+-- game, so the menu's later work runs tainted. A menu holding a secret (a
+-- unit's name in combat) then failed in ScrollBox's GetVisibleExtent when it
+-- closed ("Secret values are only allowed during untainted execution"), for
+-- every player, though the callback did nothing outside Arabic. Register it
+-- at login, and only for Arabic.
+local menuFontFrame = CreateFrame("Frame")
+menuFontFrame:RegisterEvent("PLAYER_LOGIN")
+menuFontFrame:SetScript("OnEvent", function(self)
+    self:UnregisterEvent("PLAYER_LOGIN")
+    C_Timer.After(0, function()
+        local s = OxedHub.db and OxedHub.db.profile and OxedHub.db.profile.settings
+        if not (s and s.language == "arAR") then return end
+        if not (Menu and Menu.ModifyMenu and MenuInputContext and MenuInputContext.OnShow) then return end
+        Menu.ModifyMenu("*", function(owner, rootDescription, contextData)
             rootDescription:RegisterCallback(MenuInputContext.OnShow, function(menu)
                 local font = OxedHub:GetFont()
                 if font and menu.GetFrame then
@@ -3725,9 +3769,9 @@ if Menu and Menu.ModifyMenu and MenuInputContext and MenuInputContext.OnShow the
                     end
                 end
             end)
-        end
+        end)
     end)
-end
+end)
 
 -- Hook UIDropDownMenu system via ToggleDropDownMenu
 if ToggleDropDownMenu then

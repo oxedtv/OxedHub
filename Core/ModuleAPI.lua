@@ -104,6 +104,33 @@ end
 -- or never ran the wizard, means the page shows everything as it always did.
 -- Addons the page only found on disk are not part of this and always show.
 
+-- ── Held off with the Modules section ──────────────────────────────────────
+-- With Modules left out in the setup wizard no module may do anything this
+-- session. Not starting OnEnable is not enough on its own: some modules check
+-- settings.enabled from hooks they set at login, and would act on it. So each
+-- module the player has on is marked off for the session (config.enabled =
+-- false) and remembered here; at logout the mark is put back, so the saved
+-- choice is untouched and the modules return when the section does.
+-- IsModuleEnabled answers the player's choice, held or not.
+local heldOff = {}
+
+local heldFrame = CreateFrame("Frame")
+heldFrame:RegisterEvent("PLAYER_LOGOUT")
+heldFrame:SetScript("OnEvent", function()
+    local saved = type(OxedHubDB) == "table" and OxedHubDB.modules
+    if type(saved) ~= "table" then return end
+    for id in pairs(heldOff) do
+        local config = saved[id]
+        if type(config) == "table" and config.enabled == false then
+            config.enabled = true
+        end
+    end
+end)
+
+local function ModulesSectionActive()
+    return not OxedHub.Sections or OxedHub.Sections:IsActive("Modules")
+end
+
 local function PickStore()
     local gs = type(OxedHubDB) == "table" and OxedHubDB.globalSettings
     local store = type(gs) == "table" and gs.pickedModules
@@ -250,7 +277,11 @@ function ModuleAPI:Register(moduleInfo)
     -- Modules left out in the setup wizard (CoreSections.lua): every module
     -- still registers, so its settings and its card are intact, but none is
     -- started. Each one's own on/off is left exactly as the player set it.
-    local sectionOn = not OxedHub.Sections or OxedHub.Sections:IsActive("Modules")
+    local sectionOn = ModulesSectionActive()
+    if not sectionOn and config.enabled ~= false then
+        heldOff[moduleInfo.id] = true
+        config.enabled = false
+    end
 
     if sectionOn and config.enabled ~= false and moduleInfo.OnEnable then
         -- Run safe
@@ -283,6 +314,7 @@ end
 -- touched counts as on, which is what Register assumes as well.
 function ModuleAPI:IsModuleEnabled(id)
     if MAINLINE_ONLY[id] and not OxedHub.IsMainline then return false end
+    if heldOff[id] then return true end
     local config = OxedHubDB and OxedHubDB.modules and OxedHubDB.modules[id]
     return not config or config.enabled ~= false
 end
@@ -303,6 +335,7 @@ function ModuleAPI:SetModuleEnabled(id, on)
         config = {}
         OxedHubDB.modules[id] = config
     end
+    heldOff[id] = nil
     config.enabled = on and true or false
     -- The player's own choice, which the one-time switch-off in Register leaves
     -- alone.
@@ -310,10 +343,13 @@ function ModuleAPI:SetModuleEnabled(id, on)
     config.defaultOffSeen = true
 
     local handler = on and mod.OnEnable or mod.OnDisable
-    -- With the Modules section left out nothing may start; the tick is still
-    -- saved, so the module comes on when the section does.
-    if on and OxedHub.Sections and not OxedHub.Sections:IsActive("Modules") then
+    -- With the Modules section left out nothing may start; the tick is held
+    -- (see heldOff) and saved at logout, so the module comes on when the
+    -- section does.
+    if on and not ModulesSectionActive() then
         handler = nil
+        config.enabled = false
+        heldOff[id] = true
     end
     if handler then
         local ok, err = pcall(handler, mod, config, mod._api)
@@ -437,7 +473,9 @@ function ModuleAPI:RefreshModuleIcons()
         local lower = tostring(id):lower()
         local own = self.ownIcons[lower] or made[lower]
         local name = "OxedHub_auto_" .. lower
+        -- No icon for a module while the Modules section is left out.
         local wanted = on and not own and mod.OnOptionsShow and self:IsModuleEnabled(id)
+            and ModulesSectionActive()
         if wanted and not DBIcon:IsRegistered(name) then
             local config = OxedHubDB.modules and OxedHubDB.modules[id]
             if type(config) == "table" then

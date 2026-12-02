@@ -162,8 +162,10 @@ end
 function Sections:Reset()
     if type(OxedHubDB) == "table" and type(OxedHubDB.globalSettings) == "table" then
         OxedHubDB.globalSettings.sections = nil
-        -- So the wizard offers itself again on the next opening of the window.
+        -- So the wizard offers itself again on the next opening of the window,
+        -- as it does for a new player.
         OxedHubDB.globalSettings.wizardOffered = nil
+        OxedHubDB.globalSettings.wizardNewPlayer = true
         -- And the Modules page lists every module again.
         OxedHubDB.globalSettings.pickedModules = nil
     end

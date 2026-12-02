@@ -849,3 +849,25 @@ L["since %d %s %d"] = "desde el %d de %s de %d"
 -- Release 2.4.88
 L["Main page: the packs page's heading no longer covers its title, and the date line no longer runs under the pack logos."] = "Página principal: el encabezado de la página de los packs ya no tapa su título y la línea de la fecha ya no pasa bajo los logotipos."
 L["Main page: the packs page is the first slide again, now that sounds and animations live in the packs."] = "Página principal: la página de los packs vuelve a ser la primera, ahora que los sonidos y animaciones están en los packs."
+
+-- Release 2.4.90
+L["Setup wizard: choose which parts of OxedHub you use (Triggers, Reactions, Toys, OxedRing, ActionHub, Modules) and which modules to switch on. What you leave out is hidden and stops running."] = "Asistente de configuración: elige qué partes de OxedHub usas (Triggers, Reactions, Toys, OxedRing, ActionHub, Modules) y qué módulos activar. Lo que dejes fuera se oculta y deja de funcionar."
+L["New players get the wizard at their first login. Everyone else finds a strip about it on the main page, and the Wizard button opens it any time."] = "Los jugadores nuevos ven el asistente al entrar por primera vez. Los demás encontrarán un aviso en la página principal, y el botón Wizard lo abre cuando quieras."
+L["Nothing is lost: your setup from before the wizard is kept, and Restore previous setup in the wizard (or /oxedhub wizard restore) brings it back."] = "No se pierde nada: tu configuración de antes del asistente se guarda, y Restore previous setup en el asistente (o /oxedhub wizard restore) la recupera."
+L["Search, the minimap menu and icons, the main page and toy-mix keys leave out whatever you switched off in the wizard."] = "La búsqueda, el menú y los iconos del minimapa, la página principal y las teclas de las mezclas de juguetes ya no muestran lo que desactivaste en el asistente."
+L["Closing a game menu that showed a name in combat no longer raises an error."] = "Cerrar un menú del juego que mostraba un nombre en combate ya no provoca un error."
+L["•  New: the setup wizard. Choose the parts of OxedHub you use."] = "•  Nuevo: el asistente de configuración. Elige las partes de OxedHub que usas."
+L["•  Whatever you leave out is hidden and stops running."] = "•  Lo que dejes fuera se oculta y deja de funcionar."
+L["•  Nothing is deleted: Restore previous setup brings it all back."] = "•  No se borra nada: Restore previous setup lo recupera todo."
+L["•  Open it with the Wizard button at the top of this page."] = "•  Ábrelo con el botón Wizard en la parte de arriba de esta página."
+L["•  Sounds and animations live in their own two packs."] = "•  Los sonidos y animaciones están en sus dos propios packs."
+
+-- Main page, first slide: the setup wizard
+L["New: the setup wizard"] = "Nuevo: el asistente de configuración"
+L["SET UP OXED HUB YOUR WAY"] = "CONFIGURA OXED HUB A TU MANERA"
+L["Choose the parts of Oxed Hub you use and the modules you want. The rest is hidden from the menus, not deleted, and your current setup is saved first, so you can always go back."] = "Elige las partes de Oxed Hub que usas y los módulos que quieres. El resto se oculta de los menús, sin borrarse, y tu configuración actual se guarda antes, así que siempre puedes volver a ella."
+L["Open the wizard"] = "Abrir el asistente"
+L["It is also on the Wizard button at the top of the Dashboard."] = "También está en el botón Wizard, arriba en el Dashboard."
+L["Sounds and animations are in their own packs. Both are installed."] = "Los sonidos y animaciones están en sus propios packs. Ambos están instalados."
+L["Sounds and animations are now in two packs. Install both on the right."] = "Los sonidos y animaciones ahora están en dos packs. Instala ambos a la derecha."
+L["Main page: the first slide now introduces the wizard, with the pack links and their status beside it."] = "Página principal: la primera diapositiva presenta ahora el asistente, con los enlaces de los packs y su estado al lado."

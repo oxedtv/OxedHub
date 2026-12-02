@@ -139,6 +139,8 @@ end
 local function ModuleShortcuts()
     local API = OxedHub.ModuleAPI
     if not (API and API.modules) then return {} end
+    -- Modules left out in the setup wizard: none of them runs, so none is offered.
+    if OxedHub.Sections and not OxedHub.Sections:IsActive("Modules") then return {} end
     local list = {}
     for id, mod in pairs(API.modules) do
         if API:IsModuleEnabled(id) and type(mod.quick) == "table" and #mod.quick > 0 then
