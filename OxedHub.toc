@@ -1,8 +1,8 @@
-## Interface: 11508, 20505, 30403, 40401, 110100, 120100, 120007, 120105, 16001
+## Interface: 11508, 20505, 30403, 40401, 110100, 120100, 120007, 120105, 120107, 16001
 ## Title: Oxed Hub
 ## Notes: Unified interface for sounds, animations, emotes, chat messages, and toys based on in-game events
 ## Author: https://customwowaddon.com/
-## Version: 2.4.90
+## Version: 2.4.91
 ## SavedVariables: OxedHubDB, OxMythicLooterDB
 ## SavedVariablesPerCharacter: OxMythicLooterCharDB
 ## OptionalDeps: OxedHub_MemePack, OxedHub_GamingPack, OxedHub_CustomMedia
@@ -48,6 +48,7 @@ Core\Sections.lua
 Core\ModuleAPI.lua
 Core\PetBattleHide.lua
 Core\Signature.lua
+Core\MapPins.lua
 Modules\ErrorJournal.lua
 Modules\WhatsNew.lua
 Modules\PackWarning.lua
@@ -218,8 +219,12 @@ Modules\OxedModules\TargetMarker\TargetMarker.lua
 Modules\OxedModules\LevelingFinds\LevelingFindsData.lua
 Modules\OxedModules\LevelingFinds\LevelingFindsRewards.lua
 Modules\OxedModules\LevelingFinds\LevelingFinds.lua
+Modules\OxedModules\DungeonGuide\ForeverGuide.lua
+Modules\OxedModules\DungeonGuide\ForeverLoot.lua
+Modules\OxedModules\DungeonGuide\DungeonGuide.lua
 Modules\OxedModules\HunterPets\HunterPetsData.lua
 Modules\OxedModules\HunterPets\HunterPets.lua
+Modules\OxedModules\HunterPets\HunterPetsJournal.lua
 Modules\OxedModules\MouseoverInfo\MouseoverInfo.lua
 Modules\OxedModules\QuestMobs\QuestMobs.lua
 Modules\OxedModules\ObjectGlow\ObjectGlow.lua

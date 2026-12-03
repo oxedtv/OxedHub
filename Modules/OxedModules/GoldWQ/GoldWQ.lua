@@ -408,37 +408,23 @@ end
 
 -- ── Map & Waypoint Navigation ───────────────────────────────────────────────
 
+-- All of it goes through OxedHub:SetMapPin / TrackQuest / ShowWorldMap
+-- (Core\MapPins.lua): done from addon code in combat, it got OxedHub blamed
+-- for the map's blocked SetPassThroughButtons.
 local function ShowMap(mapID)
-    if not (WorldMapFrame and mapID) then return end
-    if not WorldMapFrame:IsShown() and ToggleWorldMap then ToggleWorldMap() end
-    if WorldMapFrame.SetMapID then WorldMapFrame:SetMapID(mapID) end
-    C_Timer.After(0.2, function()
-        if WorldMapFrame:IsShown() and WorldMapFrame.GetMapID and WorldMapFrame:GetMapID() ~= mapID then
-            WorldMapFrame:SetMapID(mapID)
-        end
-    end)
+    if not mapID then return end
+    OxedHub:ShowWorldMap(mapID)
 end
 
 local function SetNativeWaypoint(mapID, x, y, questID, showMap)
-    if C_Map and C_Map.ClearUserWaypoint then
-        pcall(C_Map.ClearUserWaypoint)
-    end
+    OxedHub:ClearMapPin()
     if questID and C_QuestLog and C_QuestLog.AddWorldQuestWatch then
         pcall(C_QuestLog.AddWorldQuestWatch, questID)
     end
     C_Timer.After(0, function()
-        if mapID and x and y and C_Map and C_Map.CanSetUserWaypointOnMap and C_Map.CanSetUserWaypointOnMap(mapID) then
-            if UiMapPoint and UiMapPoint.CreateFromCoordinates then
-                local point = UiMapPoint.CreateFromCoordinates(mapID, x, y)
-                if point then
-                    C_Map.SetUserWaypoint(point)
-                    if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
-                        C_SuperTrack.SetSuperTrackedUserWaypoint(true)
-                    end
-                end
-            end
-        elseif questID and C_SuperTrack and C_SuperTrack.SetSuperTrackedQuestID then
-            C_SuperTrack.SetSuperTrackedQuestID(questID)
+        local placed = mapID and x and y and OxedHub:SetMapPin(mapID, x, y)
+        if not placed and questID then
+            OxedHub:TrackQuest(questID)
         end
         if showMap and mapID then ShowMap(mapID) end
     end)
@@ -697,9 +683,7 @@ clearRoute = function(quiet)
     ClearRoutePins()
 
     -- Clear Blizzard native user waypoint
-    if C_Map and C_Map.ClearUserWaypoint then
-        pcall(C_Map.ClearUserWaypoint)
-    end
+    OxedHub:ClearMapPin()
 
     local wasActive = (activeRoute ~= nil)
     activeRoute = nil

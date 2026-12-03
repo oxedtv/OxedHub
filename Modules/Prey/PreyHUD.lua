@@ -50,9 +50,7 @@ function PreyHUD:GetOrCreateBar()
     barFrame:SetScript("OnClick", function(self, button)
         if Prey.Engine and Prey.Engine.state and Prey.Engine.state.stage == 4 then
             local qID = Prey.Engine.state.questID
-            if qID and C_SuperTrack and C_SuperTrack.SetSuperTrackedQuestID then
-                pcall(C_SuperTrack.SetSuperTrackedQuestID, qID)
-            end
+            if qID then OxedHub:TrackQuest(qID) end
         end
     end)
 

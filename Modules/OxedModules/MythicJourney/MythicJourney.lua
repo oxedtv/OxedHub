@@ -749,6 +749,7 @@ loginFrame:SetScript("OnEvent", function(self)
             { text = L["Show or hide"], func = function() Toggle() end },
         },
         OnOptionsShow = function() ShowOptions() end,
+        OnOpen = function() Toggle() end,
         OnEnable = function(_, cfg)
             settings = cfg
             if type(settings.journeys) ~= "table" then settings.journeys = {} end

@@ -524,6 +524,7 @@ loginFrame:SetScript("OnEvent", function(self)
         icon     = "Interface\\Icons\\INV_Misc_Gear_01",
         defaults = DEFAULTS,
         OnOptionsShow = function() ShowOptions() end,
+        OnOpen = function() Toggle() end,
         OnEnable = function(_, cfg)
             settings = cfg
             if type(settings.sets) ~= "table" then settings.sets = {} end

@@ -28,7 +28,23 @@ function OxedHub:Sign(frame)
     if frame.IsForbidden and frame:IsForbidden() then return end
     local ok, text = pcall(frame.CreateFontString, frame, nil, "OVERLAY", "GameFontNormalSmall")
     if not ok or not text then return end
-    text:SetPoint("TOPRIGHT", frame, "BOTTOMRIGHT", -8, -1)
+    if frame.PortraitContainer or frame.portrait or frame.paper then
+        -- The new-look windows: inside, on the grey strip under the page,
+        -- where it shows up better than outside against the world.
+        text:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -14, 7)
+        text:SetDrawLayer("OVERLAY", 7)
+        -- And the logo on the grey top bar, where a stream viewer sees it.
+        -- The file is 512 x 512 with the logo in rows 49-462. Always the same
+        -- place: just left of the gear at the right end of the top bar.
+        local logo = frame:CreateTexture(nil, "OVERLAY", nil, 6)
+        logo:SetSize(44, 36)
+        logo:SetTexture("Interface\\AddOns\\OxedHub\\Media\\Textures\\logo\\OxedHubLogo")
+        logo:SetTexCoord(0, 1, 49 / 512, 463 / 512)
+        logo:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -48, -35)
+        frame.oxedLogo = logo
+    else
+        text:SetPoint("TOPRIGHT", frame, "BOTTOMRIGHT", -8, -1)
+    end
     text:SetText("OxedHub")
     text:SetTextColor(1, 0.82, 0)   -- gold, readable against the world
     text:SetShadowColor(0, 0, 0, 1)

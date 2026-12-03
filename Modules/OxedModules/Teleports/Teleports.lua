@@ -2358,6 +2358,7 @@ loginFrame:SetScript("OnEvent", function(self)
         defaults = DEFAULTS,
 
         OnOptionsShow = function() ShowOptions() end,
+        OnOpen = function() Toggle() end,
 
         OnEnable = function(_, config)
             settings = config

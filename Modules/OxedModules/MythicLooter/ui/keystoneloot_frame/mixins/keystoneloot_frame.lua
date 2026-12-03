@@ -140,14 +140,6 @@ function OxMythicLooterFrameMixin:OnEvent(event, ...)
     OxMythicLooterMinimapButton:Init();
 
     KeystoneLoot.APIInternal.SetReady();
-
-    if (DB:Get("voidcoreChecked") or UnitLevel("player") < 90) then
-        return;
-    end
-
-    C_Timer.After(3, function()
-        Voidcore:CheckAll();
-    end);
 end
 
 function OxMythicLooterFrameMixin:SyncSpecFilter()
@@ -219,6 +211,13 @@ function OxMythicLooterFrameMixin:OnShow()
     self:RegisterEvent("BAG_UPDATE_DELAYED");
     self:RegisterEvent("PLAYER_EQUIPMENT_CHANGED");
     self:RegisterEvent("ITEM_DATA_LOAD_RESULT");
+
+    -- Past bonus rolls, once per character, from SimulationCraft's saved data
+    -- when that addon is installed. Not in combat: it is retried next time.
+    if (SimulationCraftDB and not DB:Get("simcImported") and not InCombatLockdown()) then
+        Voidcore:ImportSimc();
+        DB:Set("simcImported", true);
+    end
 
     self:RefreshOwnedIcons();
 end

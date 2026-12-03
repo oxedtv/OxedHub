@@ -1488,12 +1488,12 @@ function UI:CreateDashboardTab()
     end)
 
     -- ───────────────────────────────────────────────────────────────
-    -- CARD 1: RELEASE NOTES (RELEASE 2.4.90)
+    -- CARD 1: RELEASE NOTES (RELEASE 2.4.91)
     -- ───────────────────────────────────────────────────────────────
     local relTitle = card1:CreateFontString(nil, "OVERLAY", "QuestFont_Shadow_Huge")
     relTitle:SetPoint("TOP", card1, "TOP", 0, -12)
     relTitle:SetTextColor(1, 0.82, 0, 1)
-    relTitle:SetText(L["RELEASE_TITLE"] or "Release 2.4.90")
+    relTitle:SetText(L["RELEASE_TITLE"] or "Release 2.4.91")
     local rName, rHeight, rFlags = relTitle:GetFont()
     if rName then relTitle:SetFont(OxedHub:GetFont(rName), rHeight * 1.1, rFlags) end
 
@@ -1575,10 +1575,10 @@ function UI:CreateDashboardTab()
     -- describing features that shipped many versions ago -- so an update
     -- looked like nothing had changed. Keep it to what is actually new.
     local relLines = {
-        L["•  New: the setup wizard. Choose the parts of OxedHub you use."],
-        L["•  Whatever you leave out is hidden and stops running."],
-        L["•  Nothing is deleted: Restore previous setup brings it all back."],
-        L["•  Open it with the Wizard button at the top of this page."],
+        L["•  New look for Forever windows: Dungeon Guide, Hunter Pets, Group Finder, Leveling Finds."],
+        L["•  Dungeon Guide: every dungeon's bosses, loot and tactics, plus a Best in slot route."],
+        L["•  Hunter Pets: your pet page, map pins and what each beast teaches you."],
+        L["•  Module cards: an Open button and a gear for options."],
         L["•  Sounds and animations live in their own two packs."],
         L["•  Grab either pack from CurseForge:"],
     }

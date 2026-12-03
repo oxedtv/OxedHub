@@ -182,7 +182,7 @@ local MAINLINE_ONLY = {
 -- main game before registering; listing them here is what labels the card.
 local FOREVER_ONLY = {
     groupfinder = true, hunterpets = true, levelingfinds = true,
-    trainingreminder = true,
+    trainingreminder = true, dungeonguide = true,
 }
 
 -- Which client a module is for: "midnight", "forever" or "both". A module can
@@ -2005,16 +2005,122 @@ function ModuleAPI:RefreshModulesTab()
             desc:SetJustifyV("TOP")
             card.desc = desc
             
-            local optionsBtn = CreateFrame("Button", nil, card, "UIPanelButtonTemplate")
-            optionsBtn:SetSize(80, 22)
+            -- Options: a gear, as on the modules' own windows.
+            local optionsBtn = CreateFrame("Button", nil, card)
+            optionsBtn:SetSize(24, 24)
             optionsBtn:SetPoint("TOPRIGHT", card, "TOPRIGHT", -10, -10)
-            optionsBtn:SetText(L["Options"])
+            optionsBtn.tex = optionsBtn:CreateTexture(nil, "ARTWORK")
+            optionsBtn.tex:SetAllPoints()
+            local gearAtlas = false
+            for _, atlas in ipairs({ "QuestLog-icon-setting", "GM-icon-settings" }) do
+                local okA, info = pcall(C_Texture and C_Texture.GetAtlasInfo or function() end, atlas)
+                if okA and info then
+                    optionsBtn.tex:SetAtlas(atlas)
+                    gearAtlas = true
+                    break
+                end
+            end
+            if not gearAtlas then optionsBtn.tex:SetTexture("Interface\\Icons\\INV_Misc_Gear_01") end
+            optionsBtn:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
             optionsBtn:SetScript("OnClick", function()
                 if card.mod and card.mod.OnOptionsShow then
                     card.mod.OnOptionsShow(card.mod)
                 end
             end)
+            optionsBtn:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                GameTooltip:SetText(L["Options"])
+                GameTooltip:Show()
+            end)
+            optionsBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
             card.optionsBtn = optionsBtn
+
+            -- Open: the module's own window, for modules that have one
+            -- (OnOpen in ModuleAPI:Register). The icon opens it too.
+            local function OpenModule()
+                local m = card.mod
+                if m and m.OnOpen and ModuleAPI:IsModuleEnabled(m.id) then
+                    -- Windows shown by this click go above the hub, on top.
+                    -- Forbidden frames (the shop, some popups) may not even be
+                    -- asked IsShown: skip them.
+                    local function Visible(child)
+                        if child.IsForbidden and child:IsForbidden() then return false end
+                        local ok, shown = pcall(child.IsShown, child)
+                        return ok and shown == true
+                    end
+                    local before = {}
+                    for _, child in ipairs({ UIParent:GetChildren() }) do
+                        if Visible(child) then before[child] = true end
+                    end
+                    local ok, err = pcall(m.OnOpen, m)
+                    if not ok and OxedHub.Print then OxedHub.Print(tostring(err)) end
+                    if not InCombatLockdown() then
+                        for _, child in ipairs({ UIParent:GetChildren() }) do
+                            if not before[child] and Visible(child)
+                                and not child:IsProtected() then
+                                pcall(child.SetFrameStrata, child, "DIALOG")
+                                pcall(child.SetToplevel, child, true)
+                                pcall(child.Raise, child)
+                            end
+                        end
+                    end
+                end
+            end
+            local openBtn = CreateFrame("Button", nil, card, "UIPanelButtonTemplate")
+            openBtn:SetSize(58, 22)
+            openBtn:SetPoint("RIGHT", optionsBtn, "LEFT", -6, 0)
+            openBtn:SetText(L["Open"])
+            openBtn:SetScript("OnClick", OpenModule)
+            card.openBtn = openBtn
+
+            -- The icon as a button: it breathes softly while the module has a
+            -- window to open, and glows under the mouse.
+            local iconBtn = CreateFrame("Button", nil, card)
+            iconBtn:SetAllPoints(icon)
+            iconBtn:SetFrameLevel(card:GetFrameLevel() + 2)
+            iconBtn:SetScript("OnClick", OpenModule)
+            iconBtn:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+            local glow = iconBtn:CreateTexture(nil, "OVERLAY")
+            -- The border texture's ring fills only the middle of the file, so
+            -- it is drawn at about twice the icon's size to sit around it.
+            glow:SetSize(78, 78)
+            glow:SetPoint("CENTER", icon, "CENTER", 0, 0)
+            glow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+            glow:SetBlendMode("ADD")
+            glow:SetVertexColor(1, 0.8, 0.25)
+            glow:SetAlpha(0)
+            local pulse = glow:CreateAnimationGroup()
+            pulse:SetLooping("BOUNCE")
+            local fade = pulse:CreateAnimation("Alpha")
+            fade:SetFromAlpha(0.2)
+            fade:SetToAlpha(1)
+            fade:SetDuration(0.9)
+            if fade.SetSmoothing then fade:SetSmoothing("IN_OUT") end
+            -- A second ring under it doubles the light at the peak.
+            local glow2 = iconBtn:CreateTexture(nil, "OVERLAY")
+            glow2:SetSize(78, 78)
+            glow2:SetPoint("CENTER", icon, "CENTER", 0, 0)
+            glow2:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+            glow2:SetBlendMode("ADD")
+            glow2:SetVertexColor(1, 0.65, 0.1)
+            glow2:SetAlpha(0)
+            local pulse2 = glow2:CreateAnimationGroup()
+            pulse2:SetLooping("BOUNCE")
+            local fade2 = pulse2:CreateAnimation("Alpha")
+            fade2:SetFromAlpha(0)
+            fade2:SetToAlpha(0.8)
+            fade2:SetDuration(0.9)
+            if fade2.SetSmoothing then fade2:SetSmoothing("IN_OUT") end
+            iconBtn.glow2, iconBtn.pulse2 = glow2, pulse2
+            iconBtn.glow, iconBtn.pulse = glow, pulse
+            iconBtn:SetScript("OnEnter", function(self)
+                if not self.canOpen then return end
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                GameTooltip:SetText((L["Open %s"]):format(card.mod and OxedHub.T(card.mod.name) or ""))
+                GameTooltip:Show()
+            end)
+            iconBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            card.iconBtn = iconBtn
 
             -- On / off, for modules that run inside OxedHub. An addon that was
             -- only discovered has no switch here: loading or unloading one
@@ -2181,6 +2287,20 @@ function ModuleAPI:RefreshModulesTab()
             card.optionsBtn:Show()
         else
             card.optionsBtn:Hide()
+        end
+
+        -- Open and the breathing icon only while the module is on and has a
+        -- window of its own.
+        local canOpen = (mod._registered and mod.OnOpen and active) and true or false
+        card.openBtn:SetShown(canOpen)
+        card.iconBtn.canOpen = canOpen
+        card.iconBtn:EnableMouse(canOpen)
+        -- No breathing: the Open button already says the window is there.
+        do
+            card.iconBtn.pulse:Stop()
+            card.iconBtn.pulse2:Stop()
+            card.iconBtn.glow:SetAlpha(0)
+            card.iconBtn.glow2:SetAlpha(0)
         end
         
         -- Calculate grid position

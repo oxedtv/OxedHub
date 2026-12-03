@@ -472,17 +472,7 @@ local function SetPins(step, title)
     local pins = PinsOf(step)
     if #pins == 0 then return end
     local first = pins[1]
-    local placed = false
-    if C_Map and C_Map.SetUserWaypoint and UiMapPoint and UiMapPoint.CreateFromCoordinates then
-        local can = not C_Map.CanSetUserWaypointOnMap or Ask(C_Map.CanSetUserWaypointOnMap, first.mapID)
-        if can then
-            local ok = pcall(C_Map.SetUserWaypoint, UiMapPoint.CreateFromCoordinates(first.mapID, first.x, first.y))
-            if ok and C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
-                pcall(C_SuperTrack.SetSuperTrackedUserWaypoint, true)
-            end
-            placed = ok
-        end
-    end
+    local placed = OxedHub:SetMapPin(first.mapID, first.x, first.y) ~= nil
     local tom = _G.TomTom
     if tom and tom.AddWaypoint then
         for _, p in ipairs(pins) do

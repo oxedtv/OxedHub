@@ -23,4 +23,7 @@
     <Binding name="OXEDHUB_MYTHICLOOTER_TOGGLE" category="OXEDHUB_CATEGORY" header="OXEDHUB_MYTHICLOOTER">
         if OxMythicLooterFrame then OxMythicLooterFrame:SetShown(not OxMythicLooterFrame:IsShown()) end
     </Binding>
+    <Binding name="OXEDHUB_HUNTERPETS_TOGGLE" category="OXEDHUB_CATEGORY">
+        if OxedHub_HunterPetsToggle then OxedHub_HunterPetsToggle() end
+    </Binding>
 </Bindings>

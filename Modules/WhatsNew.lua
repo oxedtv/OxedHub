@@ -70,6 +70,22 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.4.91",
+        lines = {
+            { "NEW", "Hunter Pets reads Beast Training and your stable: every beast shows the ranks it would teach you that you do not know yet, and New for me lists only those.", "forever" },
+            { "NEW", "Hunter Pets has a My pet page: experience, loyalty, training points, armour and resistances, food from your bags to feed with a click, and each ability's next step.", "forever" },
+            { "CHANGED", "The new-look windows carry the OxedHub logo on their top bar, beside the gear.", "forever" },
+            { "CHANGED", "Leveling Finds has the Dungeon Guide's look: the portrait window, icon tabs for Gear, Quests and Dungeons, a gear for options, and the list on parchment.", "forever" },
+            { "CHANGED", "Group Finder has the Dungeon Guide's look: the game's portrait window, icon tabs with the whisper count, a gear, and the pages on parchment.", "forever" },
+            { "CHANGED", "Module cards: Options is a gear now, and modules with a window have an Open button (or click the icon). The window opens on top of everything.", "both" },
+            { "CHANGED", "Hunter Pets has the Dungeon Guide's look: the game's portrait window, icon tabs, a search box and a gear on top, and the list on a parchment page.", "forever" },
+            { "ADDED", "Hunter Pets: pins on the world map for beasts that teach you something new, your wishlist and pet trainers; a panel under the target frame; Beast Lore marks a beast studied; a key to open the bestiary.", "forever" },
+            { "NEW", "Dungeon Guide knows every dungeon without other addons: bosses, loot with drop chances, and a Tactics sheet with tips, how to get there, dangerous trash, each boss's tactics and abilities.", "forever" },
+            { "NEW", "Dungeon Guide has a Best in slot tab: your slots with the best item you can get from dungeons, a route that says which dungeon to run at which level and which is most worth it, and what to take from each boss, drop chance included.", "forever" },
+            { "FIXED", "Map pins, quest tracking and the map opened by OxedHub during a fight no longer get OxedHub blamed for a blocked action on the world map. They now wait until the fight ends, with one line in chat.", "midnight" },
+        },
+    },
+    {
         version = "2.4.90",
         -- The wizard is news for everybody who already has the addon.
         important = true,

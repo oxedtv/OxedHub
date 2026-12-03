@@ -502,8 +502,8 @@ local function ShowWebLink(kind, id)
 end
 
 local function ShowQuestOnMap(r)
-    if C_SuperTrack and C_SuperTrack.SetSuperTrackedQuestID then pcall(C_SuperTrack.SetSuperTrackedQuestID, r.questID) end
-    if not InCombatLockdown() and OpenWorldMap then pcall(OpenWorldMap, r.mapID) end
+    OxedHub:TrackQuest(r.questID)
+    OxedHub:ShowWorldMap(r.mapID)
 end
 
 local function GetRow(i)
@@ -1122,6 +1122,7 @@ loginFrame:SetScript("OnEvent", function(self)
             { text = L["Show or hide"], func = function() Toggle() end },
         },
         OnOptionsShow = function() ShowOptions() end,
+        OnOpen = function() Toggle() end,
         OnEnable = function(_, cfg)
             settings = cfg
             local icon = MinimapIcon()

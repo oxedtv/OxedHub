@@ -342,7 +342,7 @@ local function SetWay(msg)
     end
     local cmd = ((msg or ""):match("^%s*(%S*)") or ""):lower()
     if cmd == "clear" or cmd == "reset" then
-        if C_Map and C_Map.ClearUserWaypoint then pcall(C_Map.ClearUserWaypoint) end
+        OxedHub:ClearMapPin()
         WayMessage(L["Waypoint cleared."])
         return
     end
@@ -364,13 +364,9 @@ local function SetWay(msg)
         WayMessage(L["This map does not take a waypoint."])
         return
     end
-    local ok = pcall(C_Map.SetUserWaypoint, UiMapPoint.CreateFromCoordinates(mapID, x / 100, y / 100))
-    if not ok then
+    if not OxedHub:SetMapPin(mapID, x / 100, y / 100) then
         WayMessage(L["This map does not take a waypoint."])
         return
-    end
-    if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
-        pcall(C_SuperTrack.SetSuperTrackedUserWaypoint, true)
     end
     local info = C_Map.GetMapInfo and C_Map.GetMapInfo(mapID)
     local zone = info and Plain(info.name) or ("#" .. mapID)

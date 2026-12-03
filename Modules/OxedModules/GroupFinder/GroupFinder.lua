@@ -11,7 +11,7 @@
 --     window and uses only C_LFGList.
 --   * C_LFGList.Search needs a real click. A search started from a timer or an
 --     event is dropped without an answer, so only the Search button starts one,
---     and a search that never answers is given up on after SEARCH_TIMEOUT.
+--     and a search that never answers is given up on after K.SEARCH_TIMEOUT.
 --   * Search data comes back secret in a boss fight. Every read goes through
 --     Safe(), and a secret counts as "unknown", never as a value to compare.
 --   * Chat text and its author can be secret too: such a line is skipped.
@@ -56,13 +56,14 @@ local DEFAULTS = {
 }
 
 local PREFIX = "|cff00ccffOxedHub|r "
-local SEARCH_TIMEOUT = 12    -- a search with no answer is given up on
-local LEADER_KEEP = 300      -- a listing is remembered this long for the invite card
-local ALERT_GAP = 30         -- at most one alert in this many seconds
-local SEND_GAP = 10          -- between two posts to chat
-local CARD_TIME = 60         -- the invite card closes itself
+local K = {}  -- timings and patterns, kept in one table (a file may hold 200 locals)
+K.SEARCH_TIMEOUT = 12    -- a search with no answer is given up on
+K.LEADER_KEEP = 300      -- a listing is remembered this long for the invite card
+K.ALERT_GAP = 30         -- at most one alert in this many seconds
+K.SEND_GAP = 10          -- between two posts to chat
+K.CARD_TIME = 60         -- the invite card closes itself
 local MIN_LEVEL = 10         -- the game's group finder opens at this level
-local MAX_POSTS = 8          -- saved posts
+K.MAX_POSTS = 8          -- saved posts
 -- The network: one custom chat channel (those are realm-wide, where General and
 -- Trade only reach a zone or a city) that every copy of this module joins.
 -- A post sent from the Post page goes there too, as an ordinary chat line, and
@@ -72,21 +73,22 @@ local MAX_POSTS = 8          -- saved posts
 -- needs one, and this server refuses addon messages in custom channels, so
 -- other people's posts cannot be passed on automatically.
 local NET_CHANNEL = "OxedHubLFG"
-local NET_JOIN_DELAY = 8     -- after the game's own channels, so theirs keep their numbers
-local NET_CHECK = 60         -- rejoin if the server dropped us
+K.NET_JOIN_DELAY = 8     -- after the game's own channels, so theirs keep their numbers
+K.NET_CHECK = 60         -- rejoin if the server dropped us
 local ROW_HEIGHT = 22
 local ROLES = { "TANK", "HEALER", "DAMAGER" }
 local ROLE_LETTER = { TANK = "|cff4da6ffT|r", HEALER = "|cff40e040H|r", DAMAGER = "|cffff5555D|r" }
 local ROLE_FIELD = { TANK = "tank", HEALER = "healer", DAMAGER = "dps" }
 local EXPECTED = { TANK = 1, HEALER = 1, DAMAGER = 3 }
 -- The line this server prints when a leader turns a request to join down.
-local DECLINE_PATTERN = "^(.+) declines your group invitation request%.$"
+K.DECLINE_PATTERN = "^(.+) declines your group invitation request%.$"
 
 local DISCORD = Enum and Enum.LFGEntryVoiceMode and Enum.LFGEntryVoiceMode.Discord or 2
 
 local settings
 local running = false
 local window, card, optionsWindow
+local TOP_EXTRA = 52   -- the window is this much taller for its portrait top bar; the pages keep their size
 local minimapIcon
 local results = {}           -- parsed listings of the last search
 local posts = {}             -- author -> group post seen in chat
@@ -95,7 +97,7 @@ local leaders = {}           -- leader name -> { entry, at }, for the invite car
 local requested = {}         -- leader name -> true, asked to join
 local declined = {}          -- leader name -> true, they said no
 local whisperedBy = {}       -- short name -> time of their last whisper, lights their row
-local WHISPER_GLOW = 600     -- a row stays lit this long after a whisper
+K.WHISPER_GLOW = 600     -- a row stays lit this long after a whisper
 local searching, searchFailed, searchToken, lastSearch = false, false, 0, nil
 local sawSecret = false
 local hiddenCount = 0
@@ -616,7 +618,7 @@ local function CollectResults()
         end
     end
     for name, kept in pairs(leaders) do
-        if now - kept.at > LEADER_KEEP then leaders[name] = nil end
+        if now - kept.at > K.LEADER_KEEP then leaders[name] = nil end
     end
 end
 
@@ -647,7 +649,7 @@ local function Search()
         searching, searchFailed = true, false
         searchToken = searchToken + 1
         local token = searchToken
-        C_Timer.After(SEARCH_TIMEOUT, function()
+        C_Timer.After(K.SEARCH_TIMEOUT, function()
             if searching and searchToken == token then
                 searching, searchFailed = false, true
                 Refresh()
@@ -697,7 +699,7 @@ local function Alert(entry)
     if not settings.alertChat or #settings.picks == 0 then return end
     if window and window:IsShown() then return end
     local now = GetTime()
-    if now - lastAlert < ALERT_GAP then return end
+    if now - lastAlert < K.ALERT_GAP then return end
     local names = PickedNames()
     local matches = false
     for _, dungeon in ipairs(entry.dungeons) do
@@ -1203,12 +1205,72 @@ local function NewEdit(parent, width, height)
     return box
 end
 
+-- ── Ink on parchment ────────────────────────────────────────────────────────
+-- The window is a parchment page now (the Dungeon Guide's look). Text was
+-- written for a dark window, so every label on the pages goes through OnPaper:
+-- bright colour codes become inks and light colours are darkened.
+
+local OnPaper
+do
+local INK   = { 0.24, 0.14, 0.05 }
+local LABEL = { 0.36, 0.25, 0.13 }
+local ON_PAPER = {
+    ["ffffff"] = "3d2408", ["cccccc"] = "6b4a2a", ["999999"] = "5c4630", ["aaaaaa"] = "5c4630",
+    ["40ff40"] = "1a731a", ["00ff00"] = "1a731a", ["80ff80"] = "1a731a", ["ff80ff"] = "8a1f8a",
+    ["ffd100"] = "6e4700", ["ffff00"] = "6e4700", ["ff5555"] = "9e1f0d", ["ff4040"] = "9e1f0d",
+    ["ff0000"] = "9e1f0d", ["66ccff"] = "1a5a8a", ["00ccff"] = "1a5a8a", ["ff9933"] = "a04a00",
+    ["e6cc80"] = "8a5a00", ["33ff99"] = "1a731a",
+}
+local function Paper(text)
+    if type(text) ~= "string" or (issecretvalue and issecretvalue(text)) then return text end
+    return (text:gsub("|c[fF][fF](%x%x%x%x%x%x)", function(hex)
+        local to = ON_PAPER[hex:lower()]
+        if to then return "|cff" .. to end
+        -- Any other colour (class colours, item qualities): darkened until it
+        -- reads on parchment, keeping its hue.
+        local r, g, b = tonumber(hex:sub(1, 2), 16) / 255, tonumber(hex:sub(3, 4), 16) / 255, tonumber(hex:sub(5, 6), 16) / 255
+        local light = 0.3 * r + 0.59 * g + 0.11 * b
+        if light <= 0.24 then return nil end
+        local k = 0.24 / light
+        return string.format("|cff%02x%02x%02x", math.floor(r * k * 255), math.floor(g * k * 255), math.floor(b * k * 255))
+    end))
+end
+
+-- A colour for parchment: light ones darkened, dark ones kept.
+local function PaperColour(r, g, b)
+    if type(r) ~= "number" then return INK[1], INK[2], INK[3] end
+    local light = 0.3 * r + 0.59 * (g or 0) + 0.11 * (b or 0)
+    if light > 0.45 then
+        if math.abs(r - (g or r)) < 0.1 and math.abs(r - (b or r)) < 0.1 then
+            -- Greys and white: ink, or the lighter label ink for greys.
+            if light > 0.85 then return INK[1], INK[2], INK[3] end
+            return LABEL[1], LABEL[2], LABEL[3]
+        end
+        local k = 0.24 / light
+        return r * k, (g or 0) * k, (b or 0) * k
+    end
+    return r, g, b
+end
+
+function OnPaper(fs)
+    fs:SetShadowOffset(0, 0)
+    local setText, setColour = fs.SetText, fs.SetTextColor
+    fs.SetText = function(self, s, ...) return setText(self, Paper(s), ...) end
+    fs.SetTextColor = function(self, r, g, b, a)
+        local nr, ng, nb = PaperColour(r, g, b)
+        return setColour(self, nr, ng, nb, a or 1)
+    end
+    fs:SetTextColor(1, 1, 1)
+    return fs
+end
+end
+
 local function NewText(parent, font, width)
     local text = parent:CreateFontString(nil, "OVERLAY", font or "GameFontHighlightSmall")
     text:SetJustifyH("LEFT")
     if width then text:SetWidth(width) end
     if text.SetWordWrap then text:SetWordWrap(false) end
-    return text
+    return OnPaper(text)
 end
 
 local function Toggled(on, text)
@@ -1260,7 +1322,7 @@ local function UpdateRows()
             if item.delisted then name = "|cff777777" .. ShortName(item.name or "?") .. "|r" end
             -- Lit when this player whispered you lately: the answer to your post.
             local said = item.name and whisperedBy[ShortName(item.name)]
-            local lit = said and now - said < WHISPER_GLOW
+            local lit = said and now - said < K.WHISPER_GLOW
             row.glow:SetShown(lit and true or false)
             if lit then name = "|TInterface\\ChatFrame\\UI-ChatWhisperIcon:12:12|t " .. name end
             row.name:SetText(name)
@@ -1661,11 +1723,11 @@ local function BuildBrowse(page)
     end)
     local bg = list:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
-    bg:SetColorTexture(0, 0, 0, 0.35)
+    bg:SetColorTexture(0.35, 0.22, 0.1, 0.12)
     f.list = list
 
     f.rows = {}
-    local count = math.floor((f:GetHeight() - 34 - 80 - 18 - 30) / ROW_HEIGHT)
+    local count = math.floor((f:GetHeight() - TOP_EXTRA - 34 - 80 - 18 - 30) / ROW_HEIGHT)
     for i = 1, count do
         local row = CreateFrame("Button", nil, list)
         row:SetHeight(ROW_HEIGHT)
@@ -1675,10 +1737,10 @@ local function BuildBrowse(page)
 
         row.stripe = row:CreateTexture(nil, "BACKGROUND")
         row.stripe:SetAllPoints()
-        row.stripe:SetColorTexture(1, 1, 1, 0.04)
+        row.stripe:SetColorTexture(0.35, 0.22, 0.1, 0.08)
         local hover = row:CreateTexture(nil, "HIGHLIGHT")
         hover:SetAllPoints()
-        hover:SetColorTexture(1, 1, 1, 0.08)
+        hover:SetColorTexture(1, 0.9, 0.6, 0.3)
         row.glow = row:CreateTexture(nil, "BORDER")
         row.glow:SetAllPoints()
         row.glow:SetColorTexture(1, 0.5, 1, 0.16)    -- whisper pink
@@ -1686,7 +1748,7 @@ local function BuildBrowse(page)
 
         row.header = NewText(row, "GameFontNormal")
         row.header:SetPoint("LEFT", 6, 0)
-        row.name = NewText(row, "GameFontHighlightSmall", 126)
+        row.name = NewText(row, "GameFontHighlight", 126)
         row.name:SetPoint("LEFT", 8, 0)
         row.level = NewText(row, "GameFontHighlightSmall", 44)
         row.level:SetPoint("LEFT", 138, 0)
@@ -1755,7 +1817,7 @@ local function SendPost(given)
         return
     end
     local now = GetTime()
-    if now - lastSend < SEND_GAP then
+    if now - lastSend < K.SEND_GAP then
         Say(L["Wait a few seconds between posts."])
         return
     end
@@ -2016,7 +2078,7 @@ local function BuildPost(page)
         for _, saved in ipairs(settings.posts) do
             if saved == text then return end
         end
-        if #settings.posts >= MAX_POSTS then table.remove(settings.posts, 1) end
+        if #settings.posts >= K.MAX_POSTS then table.remove(settings.posts, 1) end
         settings.posts[#settings.posts + 1] = text
         UpdatePostPage()
     end)
@@ -2030,14 +2092,14 @@ local function BuildPost(page)
     f.savedEmpty:SetTextColor(0.6, 0.6, 0.6)
     f.savedEmpty:SetText(L["None yet. Click a saved post to load it, right-click to delete it."])
     f.savedRows = {}
-    for i = 1, MAX_POSTS do
+    for i = 1, K.MAX_POSTS do
         local row = CreateFrame("Button", nil, page)
         row:SetSize(440, 18)
         row:SetPoint("TOPLEFT", 4, -274 - (i - 1) * 18)
         row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         local hover = row:CreateTexture(nil, "HIGHLIGHT")
         hover:SetAllPoints()
-        hover:SetColorTexture(1, 1, 1, 0.08)
+        hover:SetColorTexture(1, 0.9, 0.6, 0.3)
         row.label = NewText(row, "GameFontHighlightSmall", 432)
         row.label:SetPoint("LEFT", 4, 0)
         row:SetScript("OnClick", function(self, mouse)
@@ -2058,11 +2120,11 @@ local function BuildPost(page)
     local sideTitle = NewText(side, "GameFontNormal")
     sideTitle:SetPoint("TOPLEFT", 0, -2)
     sideTitle:SetText(L["The game's group finder"])
-    f.listing = side:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.listing = OnPaper(side:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"))
     f.listing:SetPoint("TOPLEFT", 0, -24)
     f.listing:SetPoint("RIGHT", side, "RIGHT", -4, 0)
     f.listing:SetJustifyH("LEFT")
-    f.listingPicks = side:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.listingPicks = OnPaper(side:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"))
     f.listingPicks:SetPoint("TOPLEFT", 0, -62)
     f.listingPicks:SetPoint("RIGHT", side, "RIGHT", -4, 0)
     f.listingPicks:SetJustifyH("LEFT")
@@ -2095,7 +2157,7 @@ local function BuildPost(page)
     f.delist = NewButton(side, L["Remove listing"], 130, 24, function() Delist() end)
     f.delist:SetPoint("LEFT", f.listMe, "RIGHT", 4, 0)
 
-    local note = side:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    local note = OnPaper(side:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"))
     note:SetPoint("TOPLEFT", 0, -188)
     note:SetPoint("RIGHT", side, "RIGHT", -4, 0)
     note:SetJustifyH("LEFT")
@@ -2128,7 +2190,7 @@ local function UpdateWhispers()
             row.invite:SetText(GroupIsFull() and L["Full"] or (CanInvite() and L["Invite"] or L["Suggest"]))
             row.invite:SetEnabled(not GroupIsFull())
             -- New ones lit until read, the rest lit faintly while recent.
-            local recent = now - item.at < WHISPER_GLOW
+            local recent = now - item.at < K.WHISPER_GLOW
             row.glow:SetShown(item.isNew or recent)
             row.glow:SetAlpha(item.isNew and 1 or 0.45)
             row:Show()
@@ -2146,7 +2208,7 @@ local function BuildWhispers(page)
     f.whisperEmpty:SetTextColor(0.6, 0.6, 0.6)
     f.whisperEmpty:SetText(L["Whispers you get while this is switched on show here, with a button to invite the sender."])
     f.whisperRows = {}
-    local count = math.floor((f:GetHeight() - 34 - 40) / ROW_HEIGHT)
+    local count = math.floor((f:GetHeight() - TOP_EXTRA - 34 - 40) / ROW_HEIGHT)
     for i = 1, math.min(count, MAX_WHISPERS) do
         local row = CreateFrame("Frame", nil, page)
         row:SetHeight(ROW_HEIGHT)
@@ -2155,7 +2217,7 @@ local function BuildWhispers(page)
         if i % 2 == 0 then
             local stripe = row:CreateTexture(nil, "BACKGROUND")
             stripe:SetAllPoints()
-            stripe:SetColorTexture(1, 1, 1, 0.04)
+            stripe:SetColorTexture(0.35, 0.22, 0.1, 0.08)
         end
         row.glow = row:CreateTexture(nil, "BORDER")
         row.glow:SetAllPoints()
@@ -2195,6 +2257,7 @@ end
 
 local function ShowPage(name)
     window.page = name
+    if not window.browsePage then return end
     window.browsePage:SetShown(name == "browse")
     window.postPage:SetShown(name == "post")
     window.whisperPage:SetShown(name == "whispers")
@@ -2217,15 +2280,134 @@ local function ShowPage(name)
     end
 end
 
-local function CreateWindow()
-    local ok, f = pcall(CreateFrame, "Frame", "OxedHubGroupFinderFrame", UIParent, "BasicFrameTemplate")
-    if not ok or not f then
-        f = CreateFrame("Frame", "OxedHubGroupFinderFrame", UIParent, "BasicFrameTemplateWithInset")
+-- ── The window: the game's portrait frame with a parchment page ─────────────
+
+local GF_ICON = "Interface\\Icons\\INV_Misc_GroupNeedMore"
+local PAPER_TOP = 84
+
+local BuildPaper, IconTab, SetFirstTexture
+do
+function SetFirstTexture(tex, atlases, files)
+    for _, atlas in ipairs(atlases or {}) do
+        if C_Texture and C_Texture.GetAtlasInfo then
+            local okA, info = pcall(C_Texture.GetAtlasInfo, atlas)
+            if okA and info then
+                tex:SetAtlas(atlas)
+                return true
+            end
+        end
     end
+    for _, file in ipairs(files or {}) do
+        if tex:SetTexture(file) ~= false then return true end
+    end
+    return false
+end
+
+local function Edge(paper, orient, fromDark)
+    local t = paper:CreateTexture(nil, "BACKGROUND", nil, -1)
+    t:SetColorTexture(1, 1, 1, 1)
+    local okG = false
+    if CreateColor and t.SetGradient then
+        local dark, clear = CreateColor(0.25, 0.14, 0.04, 0.45), CreateColor(0.25, 0.14, 0.04, 0)
+        okG = pcall(t.SetGradient, t, orient, fromDark and dark or clear, fromDark and clear or dark)
+    end
+    if not okG then t:Hide() end
+    return t
+end
+
+function BuildPaper(f)
+    local paper = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    paper:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -PAPER_TOP)
+    paper:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -10, 10)
+    local base = paper:CreateTexture(nil, "BACKGROUND", nil, -3)
+    base:SetAllPoints()
+    base:SetColorTexture(0.86, 0.76, 0.56, 1)
+    local grain = paper:CreateTexture(nil, "BACKGROUND", nil, -2)
+    grain:SetAllPoints()
+    if not SetFirstTexture(grain, { "QuestBG-Parchment" }, {
+        "Interface\\AchievementFrame\\UI-Achievement-Parchment-Horizontal",
+        "Interface\\QuestFrame\\QuestBG",
+    }) then grain:Hide() end
+    local l = Edge(paper, "HORIZONTAL", true)
+    l:SetPoint("TOPLEFT") l:SetPoint("BOTTOMLEFT") l:SetWidth(40)
+    local r = Edge(paper, "HORIZONTAL", false)
+    r:SetPoint("TOPRIGHT") r:SetPoint("BOTTOMRIGHT") r:SetWidth(40)
+    local t = Edge(paper, "VERTICAL", false)
+    t:SetPoint("TOPLEFT") t:SetPoint("TOPRIGHT") t:SetHeight(34)
+    local b = Edge(paper, "VERTICAL", true)
+    b:SetPoint("BOTTOMLEFT") b:SetPoint("BOTTOMRIGHT") b:SetHeight(34)
+    if paper.SetBackdrop then
+        paper:SetBackdrop({ edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 14,
+            insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+        paper:SetBackdropBorderColor(0.35, 0.22, 0.1, 1)
+    end
+    return paper
+end
+
+-- An icon tab. SetText takes the old tab label: its green colour code marks
+-- the chosen tab, and a "(n)" in it becomes a count on the icon.
+function IconTab(f, icon, tooltip, x, onClick)
+    local t = CreateFrame("Button", nil, f)
+    t:SetSize(36, 36)
+    t:SetPoint("TOPLEFT", f, "TOPLEFT", x, -34)
+    t.icon = t:CreateTexture(nil, "ARTWORK")
+    t.icon:SetAllPoints()
+    if not SetFirstTexture(t.icon, nil, { icon }) then t.icon:SetTexture(GF_ICON) end
+    t.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    t.border = t:CreateTexture(nil, "OVERLAY")
+    t.border:SetSize(60, 60)
+    t.border:SetPoint("CENTER")
+    if not SetFirstTexture(t.border, nil, { "Interface\\Buttons\\UI-Quickslot2" }) then t.border:Hide() end
+    t.selected = t:CreateTexture(nil, "OVERLAY", nil, 2)
+    t.selected:SetPoint("TOPLEFT", -3, 3)
+    t.selected:SetPoint("BOTTOMRIGHT", 3, -3)
+    if SetFirstTexture(t.selected, nil, { "Interface\\Buttons\\CheckButtonHilight" }) then
+        t.selected:SetBlendMode("ADD")
+    else
+        t.selected:SetColorTexture(1, 0.82, 0, 0.35)
+    end
+    t.selected:Hide()
+    t.count = t:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+    t.count:SetPoint("BOTTOMRIGHT", -1, 2)
+    t.count:SetTextColor(1, 0.5, 1)
+    t:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    t:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine(tooltip, 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    t:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    t:SetScript("OnClick", onClick)
+    function t:SetText(s)
+        s = type(s) == "string" and s or ""
+        self.selected:SetShown(s:find("|cff40ff40", 1, true) ~= nil)
+        self.count:SetText(s:match("%((%d+)%)") or "")
+    end
+    return t
+end
+end
+
+local function CreateWindow()
+    local f
+    -- The game's own portrait window; the template names differ between
+    -- clients, and asking for a missing one is an error, so each is tried.
+    for _, tpl in ipairs({ "PortraitFrameTemplate", "ButtonFrameTemplate", "BasicFrameTemplate", "BasicFrameTemplateWithInset" }) do
+        local okF, made = pcall(CreateFrame, "Frame", "OxedHubGroupFinderFrame", UIParent, tpl)
+        if okF and made then f = made break end
+    end
+    if not f then f = CreateFrame("Frame", "OxedHubGroupFinderFrame", UIParent) end
     window = f
     f:Hide()
     UseIcons()
-    f:SetSize(780, 520)
+    if ButtonFrameTemplate_HideButtonBar then pcall(ButtonFrameTemplate_HideButtonBar, f) end
+    local portrait = f.PortraitContainer and f.PortraitContainer.portrait or f.portrait
+    if f.SetPortraitToAsset then
+        pcall(f.SetPortraitToAsset, f, GF_ICON)
+    elseif portrait and SetPortraitToTexture then
+        pcall(SetPortraitToTexture, portrait, GF_ICON)
+    end
+    f:SetSize(804, 520 + TOP_EXTRA)
+    f.paper = BuildPaper(f)
     f:SetFrameStrata("HIGH")
     f:SetClampedToScreen(true)
     f:EnableMouse(true)
@@ -2241,38 +2423,61 @@ local function CreateWindow()
     else
         f:SetPoint("CENTER")
     end
-    local title = f.TitleText
-    if not title then
-        title = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-        title:SetPoint("TOP", 0, -6)
+    if f.SetTitle then
+        pcall(f.SetTitle, f, L["Group Finder"])
+    else
+        local title = (f.TitleContainer and f.TitleContainer.TitleText) or f.TitleText
+        if not title then
+            title = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+            title:SetPoint("TOP", 0, -6)
+        end
+        title:SetText(L["Group Finder"])
     end
-    title:SetText(L["Group Finder"])
-    if f.CloseButton then
-        f.CloseButton:SetScript("OnClick", function() f:Hide() end)
+    if not f.CloseButton then
+        f.CloseButton = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+        f.CloseButton:SetPoint("TOPRIGHT", f, "TOPRIGHT", -3, -3)
     end
+    -- The template's own click goes through HideUIPanel, blocked in combat.
+    f.CloseButton:SetScript("OnClick", function() f:Hide() end)
     if UISpecialFrames then table.insert(UISpecialFrames, "OxedHubGroupFinderFrame") end
 
-    f.browseTab = NewButton(f, "", 90, 22, function() ShowPage("browse") end)
-    f.browseTab:SetPoint("TOPLEFT", 12, -28)
-    f.postTab = NewButton(f, "", 90, 22, function() ShowPage("post") end)
-    f.postTab:SetPoint("LEFT", f.browseTab, "RIGHT", 2, 0)
-    f.whisperTab = NewButton(f, "", 110, 22, function() ShowPage("whispers") end)
-    f.whisperTab:SetPoint("LEFT", f.postTab, "RIGHT", 2, 0)
-    local gear = NewButton(f, L["Options"], 90, 22, function() ShowOptions() end)
-    gear:SetPoint("TOPRIGHT", -12, -28)
+    -- Top bar: three icon tabs and the gear.
+    f.browseTab = IconTab(f, "Interface\\Icons\\INV_Misc_Spyglass_02", L["Browse"], 74, function() ShowPage("browse") end)
+    f.postTab = IconTab(f, "Interface\\Icons\\INV_Misc_Note_01", L["Post"], 120, function() ShowPage("post") end)
+    f.whisperTab = IconTab(f, "Interface\\Icons\\INV_Letter_02", L["Whispers"], 166, function() ShowPage("whispers") end)
+    local gear = CreateFrame("Button", nil, f)
+    gear:SetSize(26, 26)
+    gear:SetPoint("TOPRIGHT", f, "TOPRIGHT", -16, -40)
+    gear.tex = gear:CreateTexture(nil, "ARTWORK")
+    gear.tex:SetAllPoints()
+    if not SetFirstTexture(gear.tex, { "QuestLog-icon-setting", "GM-icon-settings" },
+        { "Interface\\Buttons\\UI-OptionsButton" }) then
+        gear.tex:SetTexture("Interface\\Icons\\INV_Misc_Gear_01")
+    end
+    gear:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+    gear:SetScript("OnClick", function() ShowOptions() end)
+    gear:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine(L["Options"], 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    gear:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
-    f.browsePage = CreateFrame("Frame", nil, f)
-    f.browsePage:SetPoint("TOPLEFT", 12, -56)
-    f.browsePage:SetPoint("BOTTOMRIGHT", -12, 10)
-    f.postPage = CreateFrame("Frame", nil, f)
-    f.postPage:SetPoint("TOPLEFT", 12, -56)
-    f.postPage:SetPoint("BOTTOMRIGHT", -12, 10)
-    f.whisperPage = CreateFrame("Frame", nil, f)
-    f.whisperPage:SetPoint("TOPLEFT", 12, -56)
-    f.whisperPage:SetPoint("BOTTOMRIGHT", -12, 10)
-    BuildBrowse(f.browsePage)
-    BuildPost(f.postPage)
-    BuildWhispers(f.whisperPage)
+    local function Page()
+        local p = CreateFrame("Frame", nil, f)
+        p:SetPoint("TOPLEFT", f, "TOPLEFT", 24, -PAPER_TOP - 12)
+        p:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -24, 22)
+        return p
+    end
+    f.browsePage = Page()
+    f.postPage = Page()
+    f.whisperPage = Page()
+    -- A page that fails to build is reported, and the others still work.
+    for _, step in ipairs({ { BuildBrowse, f.browsePage }, { BuildPost, f.postPage }, { BuildWhispers, f.whisperPage } }) do
+        local okB, errB = pcall(step[1], step[2])
+        if not okB then print(PREFIX .. "Group Finder: " .. tostring(errB)) end
+    end
+    if OxedHub.Sign then pcall(OxedHub.Sign, OxedHub, f) end
 
     f:SetScript("OnShow", function()
         EnsureCategory()
@@ -2392,7 +2597,7 @@ local function FindInviter(name)
     local short = ShortName(name)
     local now = GetTime()
     for leader, kept in pairs(leaders) do
-        if (leader == name or ShortName(leader) == short) and now - kept.at <= LEADER_KEEP then
+        if (leader == name or ShortName(leader) == short) and now - kept.at <= K.LEADER_KEEP then
             return kept.entry
         end
     end
@@ -2475,7 +2680,7 @@ local function ShowCard(name)
     card:Show()
     card.shownAt = GetTime()
     local shownAt = card.shownAt
-    C_Timer.After(CARD_TIME, function()
+    C_Timer.After(K.CARD_TIME, function()
         if card and card.shownAt == shownAt then card:Hide() end
     end)
 end
@@ -2612,7 +2817,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2, ...)
         RefreshSoon()
     elseif event == "CHAT_MSG_SYSTEM" then
         if IsSecret(arg1) or type(arg1) ~= "string" then return end
-        local name = arg1:match(DECLINE_PATTERN)
+        local name = arg1:match(K.DECLINE_PATTERN)
         if name and requested[name] then
             requested[name] = nil
             declined[name] = true
@@ -2737,6 +2942,7 @@ loginFrame:SetScript("OnEvent", function(self)
         defaults = DEFAULTS,
 
         OnOptionsShow = function() ShowOptions() end,
+        OnOpen = function() Toggle() end,
 
         OnEnable = function(_, cfg)
             settings = cfg
@@ -2747,9 +2953,9 @@ loginFrame:SetScript("OnEvent", function(self)
             running = true
             WatchHost(true)
             FilterNetChannel()
-            C_Timer.After(NET_JOIN_DELAY, JoinNet)
+            C_Timer.After(K.NET_JOIN_DELAY, JoinNet)
             if not netTicker and C_Timer.NewTicker then
-                netTicker = C_Timer.NewTicker(NET_CHECK, JoinNet)
+                netTicker = C_Timer.NewTicker(K.NET_CHECK, JoinNet)
             end
             local icon = MinimapIcon()
             if icon then icon:Apply(true) end

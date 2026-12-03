@@ -1111,6 +1111,7 @@ loginFrame:SetScript("OnEvent", function(self)
         defaults = DEFAULTS,
 
         OnOptionsShow = function() ShowOptions() end,
+        OnOpen = function() GoldStock:Toggle() end,
         -- On the minimap button's right-click menu and as an Action Hub node.
         quick = {
             { text = L["Show or hide"], func = function() GoldStock:Toggle() end },

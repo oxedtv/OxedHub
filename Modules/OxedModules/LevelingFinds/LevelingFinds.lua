@@ -253,23 +253,27 @@ local function SetPin(label, loc)
         return
     end
     local mapID, x, y = loc.zone or loc.cont, loc.zx or loc.x, loc.zy or loc.y
-    local placed = false
-    if C_Map.SetUserWaypoint and UiMapPoint and UiMapPoint.CreateFromCoordinates then
-        placed = pcall(function()
-            C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(mapID, x, y))
-            if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
-                C_SuperTrack.SetSuperTrackedUserWaypoint(true)
-            end
-        end)
-    end
+    local placed = OxedHub:SetMapPin(mapID, x, y)
     local where = loc.zoneName and ("%s %.1f, %.1f"):format(loc.zoneName, x * 100, y * 100) or ""
     if placed then
         print(PREFIX .. (L["Pin placed: %s"]):format(label .. (where ~= "" and (", " .. where) or "")))
-        if OpenWorldMap then pcall(OpenWorldMap, mapID) end
+        OxedHub:ShowWorldMap(mapID)
     else
         print(PREFIX .. (L["Go to %s"]):format(where ~= "" and where or label))
     end
 end
+
+-- For Dungeon Guide: where a dungeon row of LevelingFindsData lies on the
+-- game's maps. Returns the same table as Locate ({ cont, x, y, zone,
+-- zoneName, zx, zy }), or nil when the map could not be matched (the flight
+-- point names are English, so a client in another language does not match).
+OxedHub.LevelingFindsMap = {
+    LocateDungeon = function(row)
+        if type(row) ~= "table" or type(row[5]) ~= "number" or type(row[6]) ~= "number" then return nil end
+        Calibrate()
+        return Locate(row, row[5], row[6]) or nil
+    end,
+}
 
 -- ── Dungeon loot from the game's own Encounter Journal ──────────────────────
 
@@ -743,6 +747,26 @@ local function Upgrade(itemID)
     return gain > 0 and gain or nil
 end
 
+-- The same scoring for other modules (Dungeon Guide's BiS page): the weights
+-- the player chose here, an item's value under them (item level without
+-- weights) and the value worn in a slot. Works with this module switched off.
+OxedHub.LevelingFindsGear = {
+    INVSLOTS = INVSLOTS,
+    Weights = function() return WeightSet() end,
+    Usable = Usable,
+    PlayerClass = PlayerClass,
+    -- An item's value, or nil while the game has not loaded it.
+    Value = function(itemID, weights)
+        local fn = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+        local ok, _, link, _, ilvl = pcall(fn, itemID)
+        if not ok or type(ilvl) ~= "number" then return nil end
+        if weights then return ItemScore(link, weights) end
+        return ilvl
+    end,
+    Worn = function(slot, weights) return (SlotValue(slot, weights)) end,
+    WeaponWanted = function(equipLoc) return WeaponWanted(equipLoc) end,
+}
+
 local function QualityColour(quality)
     if quality and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality] then
         return ITEM_QUALITY_COLORS[quality].hex or "|cffffffff"
@@ -1181,6 +1205,137 @@ end
 
 local rowFrames = {}
 
+-- ── The look: the Dungeon Guide's parchment ─────────────────────────────────
+-- Kept in one table so the file stays well under Lua's 200 locals.
+local Look = {}
+do
+    local INK, LABEL = { 0.24, 0.14, 0.05 }, { 0.36, 0.25, 0.13 }
+    local MAP = {
+        ["ffffff"] = "3d2408", ["cccccc"] = "6b4a2a", ["aaaaaa"] = "5c4630", ["999999"] = "5c4630",
+        ["888888"] = "5c4630", ["40ff40"] = "1a731a", ["00ff00"] = "1a731a", ["ffd100"] = "6e4700",
+        ["ffff00"] = "6e4700",
+    }
+    function Look.Paper(text)
+        if type(text) ~= "string" or (issecretvalue and issecretvalue(text)) then return text end
+        return (text:gsub("|c[fF][fF](%x%x%x%x%x%x)", function(hex)
+            local to = MAP[hex:lower()]
+            if to then return "|cff" .. to end
+            local r = tonumber(hex:sub(1, 2), 16) / 255
+            local g = tonumber(hex:sub(3, 4), 16) / 255
+            local b = tonumber(hex:sub(5, 6), 16) / 255
+            local light = 0.3 * r + 0.59 * g + 0.11 * b
+            if light <= 0.35 then return nil end
+            local k = 0.35 / light
+            return string.format("|cff%02x%02x%02x", math.floor(r * k * 255), math.floor(g * k * 255), math.floor(b * k * 255))
+        end))
+    end
+    function Look.Colour(r, g, b)
+        if type(r) ~= "number" then return INK[1], INK[2], INK[3] end
+        g, b = g or r, b or r
+        local light = 0.3 * r + 0.59 * g + 0.11 * b
+        if light <= 0.45 then return r, g, b end
+        if math.abs(r - g) < 0.1 and math.abs(r - b) < 0.1 then
+            if light > 0.85 then return INK[1], INK[2], INK[3] end
+            return LABEL[1], LABEL[2], LABEL[3]
+        end
+        local k = 0.35 / light
+        return r * k, g * k, b * k
+    end
+    -- Text written for a dark window, inked for the page.
+    function Look.Ink(fs, label)
+        fs:SetShadowOffset(0, 0)
+        local setText, setColour = fs.SetText, fs.SetTextColor
+        fs.SetText = function(self, t, ...) return setText(self, Look.Paper(t), ...) end
+        fs.SetTextColor = function(self, r, g, b, a)
+            local nr, ng, nb = Look.Colour(r, g, b)
+            return setColour(self, nr, ng, nb, a or 1)
+        end
+        if label then fs:SetTextColor(0.6, 0.6, 0.6) else fs:SetTextColor(1, 1, 1) end
+        return fs
+    end
+    function Look.SetFirst(tex, atlases, files)
+        for _, atlas in ipairs(atlases or {}) do
+            if C_Texture and C_Texture.GetAtlasInfo then
+                local okA, info = pcall(C_Texture.GetAtlasInfo, atlas)
+                if okA and info then tex:SetAtlas(atlas) return true end
+            end
+        end
+        for _, file in ipairs(files or {}) do
+            if tex:SetTexture(file) ~= false then return true end
+        end
+        return false
+    end
+    local function Edge(paper, orient, fromDark)
+        local t = paper:CreateTexture(nil, "BACKGROUND", nil, -1)
+        t:SetColorTexture(1, 1, 1, 1)
+        local okG = false
+        if CreateColor and t.SetGradient then
+            local dark, clear = CreateColor(0.25, 0.14, 0.04, 0.45), CreateColor(0.25, 0.14, 0.04, 0)
+            okG = pcall(t.SetGradient, t, orient, fromDark and dark or clear, fromDark and clear or dark)
+        end
+        if not okG then t:Hide() end
+        return t
+    end
+    function Look.BuildPaper(f, top)
+        local paper = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        paper:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -top)
+        paper:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -10, 10)
+        local base = paper:CreateTexture(nil, "BACKGROUND", nil, -3)
+        base:SetAllPoints()
+        base:SetColorTexture(0.86, 0.76, 0.56, 1)
+        local grain = paper:CreateTexture(nil, "BACKGROUND", nil, -2)
+        grain:SetAllPoints()
+        if not Look.SetFirst(grain, { "QuestBG-Parchment" }, {
+            "Interface\\AchievementFrame\\UI-Achievement-Parchment-Horizontal",
+            "Interface\\QuestFrame\\QuestBG",
+        }) then grain:Hide() end
+        local l = Edge(paper, "HORIZONTAL", true)
+        l:SetPoint("TOPLEFT") l:SetPoint("BOTTOMLEFT") l:SetWidth(40)
+        local r = Edge(paper, "HORIZONTAL", false)
+        r:SetPoint("TOPRIGHT") r:SetPoint("BOTTOMRIGHT") r:SetWidth(40)
+        local t = Edge(paper, "VERTICAL", false)
+        t:SetPoint("TOPLEFT") t:SetPoint("TOPRIGHT") t:SetHeight(34)
+        local b = Edge(paper, "VERTICAL", true)
+        b:SetPoint("BOTTOMLEFT") b:SetPoint("BOTTOMRIGHT") b:SetHeight(34)
+        if paper.SetBackdrop then
+            paper:SetBackdrop({ edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 14,
+                insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+            paper:SetBackdropBorderColor(0.35, 0.22, 0.1, 1)
+        end
+        return paper
+    end
+    function Look.Tab(f, icon, tooltip, x, onClick)
+        local t = CreateFrame("Button", nil, f)
+        t:SetSize(36, 36)
+        t:SetPoint("TOPLEFT", f, "TOPLEFT", x, -34)
+        t.icon = t:CreateTexture(nil, "ARTWORK")
+        t.icon:SetAllPoints()
+        t.icon:SetTexture(icon)
+        t.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+        t.border = t:CreateTexture(nil, "OVERLAY")
+        t.border:SetSize(60, 60)
+        t.border:SetPoint("CENTER")
+        t.border:SetTexture("Interface\\Buttons\\UI-Quickslot2")
+        t.selected = t:CreateTexture(nil, "OVERLAY", nil, 2)
+        t.selected:SetPoint("TOPLEFT", -3, 3)
+        t.selected:SetPoint("BOTTOMRIGHT", 3, -3)
+        t.selected:SetTexture("Interface\\Buttons\\CheckButtonHilight")
+        t.selected:SetBlendMode("ADD")
+        t.selected:Hide()
+        t:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+        t:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+            GameTooltip:AddLine(tooltip, 1, 1, 1)
+            GameTooltip:Show()
+        end)
+        t:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        t:SetScript("OnClick", onClick)
+        return t
+    end
+end
+
+local TOP_EXTRA, PAPER_TOP = 52, 84
+
 local function ShowTooltip(self)
     local r = self.row
     if not r then return end
@@ -1230,7 +1385,7 @@ local function MakeRow(parent, i)
 
     r.bg = r:CreateTexture(nil, "BACKGROUND")
     r.bg:SetAllPoints()
-    r.bg:SetColorTexture(1, 1, 1, i % 2 == 0 and 0.04 or 0.08)
+    r.bg:SetColorTexture(0.35, 0.22, 0.1, i % 2 == 0 and 0.06 or 0.12)
 
     r.icon = r:CreateTexture(nil, "ARTWORK")
     r.icon:SetSize(34, 34)
@@ -1255,7 +1410,7 @@ local function MakeRow(parent, i)
         fs:SetPoint("RIGHT", r.quest, "LEFT", -6, 0)
         fs:SetJustifyH("LEFT")
         fs:SetWordWrap(false)
-        return fs
+        return Look.Ink(fs, font == "GameFontDisableSmall")
     end
     r.title = Line("GameFontNormal", r.icon, 1)
     r.line = Line("GameFontHighlightSmall", r.title, -2)
@@ -1329,7 +1484,7 @@ Refresh = function()
     local gear = settings.mode == "gear"
     window.slotPanel:SetShown(gear)
     window.classButton:SetShown(gear)
-    window.scroll:SetPoint("TOPLEFT", gear and 104 or 14, -80)
+    window.scroll:SetPoint("TOPLEFT", gear and 104 or 24, -80 - TOP_EXTRA)
     if gear then
         window.classButton:SetText(L["Class"] .. ": " .. ClassSetText())
         for _, b in ipairs(window.slotButtons) do
@@ -1383,23 +1538,45 @@ end
 
 local function BuildWindow()
     if window then return end
-    local f = CreateFrame("Frame", "OxedHubLevelingFindsWindow", UIParent)
-    local Panel = OxedHub.UIComponents and OxedHub.UIComponents.Panel
-    if Panel and Panel.ApplyOrnateFrame then
-        local shell = CreateFrame("Frame", nil, f, "BackdropTemplate")
-        shell:SetAllPoints(f)
-        shell:SetFrameLevel(f:GetFrameLevel())
-        shell:EnableMouse(false)
-        Panel.ApplyOrnateFrame(shell, L["Leveling Finds"], 0.96)
-    else
+    local f
+    -- The game's portrait window; template names differ between clients and a
+    -- missing one is an error, so each is tried.
+    for _, tpl in ipairs({ "PortraitFrameTemplate", "ButtonFrameTemplate", "BasicFrameTemplate" }) do
+        local okF, made = pcall(CreateFrame, "Frame", "OxedHubLevelingFindsWindow", UIParent, tpl)
+        if okF and made then f = made break end
+    end
+    if not f then
+        f = CreateFrame("Frame", "OxedHubLevelingFindsWindow", UIParent)
         local bg = f:CreateTexture(nil, "BACKGROUND")
         bg:SetAllPoints()
-        bg:SetColorTexture(0, 0, 0, 0.85)
+        bg:SetColorTexture(0.1, 0.1, 0.1, 0.95)
     end
-    f.CloseButton = CreateFrame("Button", nil, f, "UIPanelCloseButton")
-    f.CloseButton:SetPoint("TOPRIGHT", f, "TOPRIGHT", -3, -3)
+    if ButtonFrameTemplate_HideButtonBar then pcall(ButtonFrameTemplate_HideButtonBar, f) end
+    local LF_ICON = "Interface\\Icons\\INV_Misc_Map_01"
+    local portrait = f.PortraitContainer and f.PortraitContainer.portrait or f.portrait
+    if f.SetPortraitToAsset then
+        pcall(f.SetPortraitToAsset, f, LF_ICON)
+    elseif portrait and SetPortraitToTexture then
+        pcall(SetPortraitToTexture, portrait, LF_ICON)
+    end
+    if f.SetTitle then
+        pcall(f.SetTitle, f, L["Leveling Finds"])
+    else
+        local title = (f.TitleContainer and f.TitleContainer.TitleText) or f.TitleText
+        if not title then
+            title = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+            title:SetPoint("TOP", 0, -6)
+        end
+        title:SetText(L["Leveling Finds"])
+    end
+    f.paper = Look.BuildPaper(f, PAPER_TOP)
+    if OxedHub.Sign then pcall(OxedHub.Sign, OxedHub, f) end   -- the logo at once, not at the next sweep
+    if not f.CloseButton then
+        f.CloseButton = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+        f.CloseButton:SetPoint("TOPRIGHT", f, "TOPRIGHT", -3, -3)
+    end
     f.CloseButton:SetScript("OnClick", function() f:Hide() end)
-    f:SetSize(W, H)
+    f:SetSize(W, H + TOP_EXTRA)
     f:SetPoint(settings.point or "CENTER", UIParent, settings.point or "CENTER", settings.x or 0, settings.y or 0)
     f:SetFrameStrata("DIALOG")
     f:SetClampedToScreen(true)
@@ -1415,8 +1592,8 @@ local function BuildWindow()
     f:Hide()
     tinsert(UISpecialFrames, "OxedHubLevelingFindsWindow")
 
-    f.summary = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    f.summary:SetPoint("TOPLEFT", 18, -36)
+    f.summary = Look.Ink(f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge"))
+    f.summary:SetPoint("TOPLEFT", 26, -36 - TOP_EXTRA)
 
     local function Button(w, text, onClick)
         local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
@@ -1426,31 +1603,54 @@ local function BuildWindow()
         if OxedHub.UI and OxedHub.UI.ApplyRedButtonStyle then OxedHub.UI:ApplyRedButtonStyle(b) end
         return b
     end
-    local opt = Button(70, L["Options"], function() ShowOptions() end)
-    opt:SetPoint("TOPRIGHT", -34, -30)
+    local opt = CreateFrame("Button", nil, f)
+    opt:SetSize(26, 26)
+    opt:SetPoint("TOPRIGHT", f, "TOPRIGHT", -16, -40)
+    opt.tex = opt:CreateTexture(nil, "ARTWORK")
+    opt.tex:SetAllPoints()
+    if not Look.SetFirst(opt.tex, { "QuestLog-icon-setting", "GM-icon-settings" },
+        { "Interface\\Buttons\\UI-OptionsButton" }) then
+        opt.tex:SetTexture("Interface\\Icons\\INV_Misc_Gear_01")
+    end
+    opt:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+    opt:SetScript("OnClick", function() ShowOptions() end)
+    opt:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine(L["Options"], 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    opt:SetScript("OnLeave", function() GameTooltip:Hide() end)
     f.allButton = Button(100, "", function()
         settings.showAll = not settings.showAll
         focusQuest = nil
         Refresh()
     end)
-    f.allButton:SetPoint("RIGHT", opt, "LEFT", -4, 0)
-    f.modeButton = Button(150, "", function()
-        local idx = 1
-        for i, m in ipairs(MODES) do if m == settings.mode then idx = i end end
-        if focusQuest and settings.mode == "quests" then
-            focusQuest = nil   -- leaving the one-quest view: back to the whole list
-        else
-            settings.mode = MODES[idx % #MODES + 1]
-        end
+    f.allButton:SetPoint("RIGHT", opt, "LEFT", -60, 0)   -- room for the OxedHub logo beside the gear
+    -- The three lists are icon tabs on the top bar.
+    local function PickMode(m)
         focusQuest = nil
-        if settings.mode == "gear" then ScanJournal() end
+        settings.mode = m
+        if m == "gear" then ScanJournal() end
         Refresh()
-    end)
-    f.modeButton:SetPoint("RIGHT", f.allButton, "LEFT", -4, 0)
+    end
+    local MODE_ICON = {
+        gear = "Interface\\Icons\\INV_Chest_Plate06",
+        quests = "Interface\\Icons\\INV_Misc_Note_02",
+        dungeons = "Interface\\Icons\\INV_Misc_Key_14",
+    }
+    f.modeTabs = {}
+    for i, m in ipairs(MODES) do
+        f.modeTabs[m] = Look.Tab(f, MODE_ICON[m], L[MODE_LABEL[m]], 74 + (i - 1) * 46, function() PickMode(m) end)
+    end
+    -- Refresh still calls modeButton:SetText: it lights the open tab now.
+    f.modeButton = { SetText = function()
+        for m, tab in pairs(f.modeTabs) do tab.selected:SetShown(m == settings.mode) end
+    end }
+
     -- Which classes' gear to list: a drop-down with a tick per class, so a
     -- warrior can tick Hunter, Rogue and Druid as well as Warrior.
     f.classButton = Button(150, "", nil)
-    f.classButton:SetPoint("RIGHT", f.modeButton, "LEFT", -4, 0)
+    f.classButton:SetPoint("RIGHT", f.allButton, "LEFT", -4, 0)
     local menu = CreateFrame("Frame", nil, f, "BackdropTemplate")
     menu:SetFrameStrata("FULLSCREEN_DIALOG")
     menu:SetPoint("TOPLEFT", f.classButton, "BOTTOMLEFT", 0, -2)
@@ -1533,7 +1733,7 @@ local function BuildWindow()
 
     -- Slot panel: worn items in character sheet order, and three lists.
     local panel = CreateFrame("Frame", nil, f)
-    panel:SetPoint("TOPLEFT", 14, -80)
+    panel:SetPoint("TOPLEFT", 24, -80 - TOP_EXTRA)
     panel:SetSize(84, 420)
     f.slotPanel = panel
     f.slotButtons = {}
@@ -1549,12 +1749,12 @@ local function BuildWindow()
             b.icon:SetAllPoints()
         else
             b:SetSize(80, 18)
-            local fs = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            local fs = Look.Ink(b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"))
             fs:SetAllPoints()
             fs:SetText(text)
             local bg = b:CreateTexture(nil, "BACKGROUND")
             bg:SetAllPoints()
-            bg:SetColorTexture(1, 1, 1, 0.08)
+            bg:SetColorTexture(0.35, 0.22, 0.1, 0.12)
         end
         b.sel = b:CreateTexture(nil, "OVERLAY")
         b.sel:SetPoint("TOPLEFT", -3, 3)
@@ -1587,9 +1787,9 @@ local function BuildWindow()
     SlotButton("wish", 0, -326, nil, L["Wishlist"])
     SlotButton("bis", 0, -348, nil, L["Best now"])
 
-    f.status = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    f.status = Look.Ink(f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"), true)
     f.status:SetPoint("TOPLEFT", f.summary, "BOTTOMLEFT", 0, -6)
-    f.status:SetPoint("RIGHT", f, "RIGHT", -18, 0)
+    f.status:SetPoint("RIGHT", f, "RIGHT", -26, 0)
     f.status:SetJustifyH("LEFT")
 
     local credit = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
@@ -1599,8 +1799,8 @@ local function BuildWindow()
     credit:SetText("")
 
     local scroll = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", 14, -80)
-    scroll:SetPoint("BOTTOMRIGHT", -32, 30)
+    scroll:SetPoint("TOPLEFT", 24, -80 - TOP_EXTRA)
+    scroll:SetPoint("BOTTOMRIGHT", -40, 26)
     local content = CreateFrame("Frame", nil, scroll)
     content:SetSize(W - 50, 1)
     scroll:SetScrollChild(content)
@@ -1608,7 +1808,7 @@ local function BuildWindow()
     f.content = content
     f.scroll = scroll
 
-    f.empty = f:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+    f.empty = Look.Ink(f:CreateFontString(nil, "OVERLAY", "GameFontDisable"), true)
     f.empty:SetPoint("CENTER")
     f.empty:SetWidth(W - 100)
     f.empty:SetText(L["Nothing listed for your level here. Press Show all."])
@@ -2521,6 +2721,7 @@ loginFrame:SetScript("OnEvent", function(self)
             { text = L["Show or hide"], func = function() Toggle() end },
         },
         OnOptionsShow = function() ShowOptions() end,
+        OnOpen = function() Toggle() end,
         OnEnable = function(_, cfg)
             settings = cfg
             if type(settings.rewards) ~= "table" then settings.rewards = {} end

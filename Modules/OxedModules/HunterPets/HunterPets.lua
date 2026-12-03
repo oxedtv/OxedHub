@@ -66,8 +66,14 @@ local DEFAULTS = {
     wishAlert     = true,    -- alert when a beast on the wishlist is near
     wishMinimap   = true,    -- marks on the minimap for the wishlist
     models        = true,    -- 3D models on the beast card
+    targetPanel   = false,   -- a panel under the target frame for beasts
+    mapNew        = true,    -- world map: beasts that teach you something new
+    mapWish       = true,    -- world map: the wishlist
+    mapTrainers   = true,    -- world map: pet trainers
     point = "CENTER", x = 0, y = 0,
     -- settings.wish and settings.seen are tables: made after binding, see EnsureLists.
+    -- The journal file keeps its own tables (chars, names, found, opened,
+    -- foodYes, foodNo) the same way, made when first needed.
 }
 
 local settings
@@ -76,12 +82,15 @@ local isHunter = false
 local window, optionsWindow, indicator
 local minimapIcon, MinimapIcon, ShowOptions, ShowLookOptions, ShowBestiaryOptions, Refresh, UpdateIndicator, ShowCard
 local lookWindow, bestiaryWindow
+local Paper   -- forward declared: bright text recoloured for the parchment page
 local events = CreateFrame("Frame")
 
 local Families = function() return OxedHub.HunterPetsFamilies or {} end
 local Abilities = function() return OxedHub.HunterPetsAbilities or {} end
 local NPCs = function() return OxedHub.HunterPetsNPCs or {} end
 local Trainers = function() return OxedHub.HunterPetsTrainers or {} end
+-- The journal (HunterPetsJournal.lua) loads after this file: look it up when used.
+local function Journal() return OxedHub.HunterPetsJournal end
 
 -- ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -309,7 +318,7 @@ local function BuildTeaches()
                 teachKeys[id] = teachKeys[id] or {}
                 teachInfo[id] = teachInfo[id] or {}
                 table.insert(teaches[id], ab.name .. " " .. (rank.rank or 1))
-                table.insert(teachInfo[id], { name = ab.name, rank = rank.rank or 1, level = rank.pet_level, cost = rank.training_cost })
+                table.insert(teachInfo[id], { key = key, name = ab.name, rank = rank.rank or 1, level = rank.pet_level, cost = rank.training_cost })
                 teachKeys[id][key] = true
             end
         end
@@ -408,13 +417,7 @@ local function SetPin(mapID, x, y, label)
         Say(T("No map spot is known for that one."))
         return
     end
-    local ok = pcall(function()
-        C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(mapID, x, y))
-        if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
-            C_SuperTrack.SetSuperTrackedUserWaypoint(true)
-        end
-    end)
-    if ok then
+    if OxedHub:SetMapPin(mapID, x, y) then
         Say(string.format(T("Map pin set: %s, %s %.1f %.1f"), label or "", MapName(mapID) or "", x * 100, y * 100))
     end
 end
@@ -810,8 +813,15 @@ local function OnUnitTooltip(tt)
     local mine = PlayerLevel()
     local colour = (npc.min and npc.min > mine) and "|cffff6060" or "|cff60ff60"
     tt:AddLine(colour .. string.format(T("Tameable %s, level %s"), npc.family or "", LevelText(npc)) .. "|r")
+    local J = Journal()
+    local line = J and J.TeachLine(id)
     local list = Teaches(id)
-    if list then tt:AddLine(T("Teaches") .. ": " .. table.concat(list, ", "), 0.9, 0.8, 0.5, true) end
+    if line then
+        tt:AddLine(T("Teaches") .. ": " .. line, 0.9, 0.8, 0.5, true)
+    elseif list then
+        tt:AddLine(T("Teaches") .. ": " .. table.concat(list, ", "), 0.9, 0.8, 0.5, true)
+    end
+    if J then J.TooltipLines(tt, id) end
     if type(npc.speed) == "number" and npc.speed ~= 2 then
         tt:AddLine(string.format(T("Attack speed: %.1f s"), npc.speed), 0.6, 0.85, 1)
     end
@@ -841,6 +851,8 @@ local function OnSight(unit)
     if not (running and isHunter and settings) then return end
     local id = NpcIDFromUnit(unit)
     local npc = id and NPCs()[id]
+    local J = Journal()
+    if id and J then J.Seen(unit, id, npc) end
     if not npc then return end
     if Plain(UnitIsDead, unit) then return end
     local now = GetTime()
@@ -868,6 +880,8 @@ local function ToggleWish(id)
     if not (id and settings and settings.wish) then return false end
     settings.wish[id] = not settings.wish[id] and time() or nil
     placesDirty = true
+    local J = Journal()
+    if J then J.UpdateMapPins(true) end
     return settings.wish[id] ~= nil
 end
 
@@ -1018,6 +1032,7 @@ local TABS = {
     { key = "families",  label = "Families" },
     { key = "abilities", label = "Abilities" },
     { key = "trainers",  label = "Trainers" },
+    { key = "pet",       label = "My pet" },
 }
 local SORTS = { "level", "near", "speed", "name" }
 local SORT_TEXT = { level = "By level", near = "Nearest", speed = "Fastest attack", name = "By name" }
@@ -1060,13 +1075,18 @@ local function BuildBeastList()
             if ok and settings.scope == "level" then
                 local lo = npc.min or 0
                 if lo > mine or lo < mine - 12 then ok = false end
+            elseif ok and settings.scope == "new" then
+                local J = Journal()
+                if (npc.min or 0) > mine or not (J and J.TeachesNew(id)) then ok = false end
             end
             if ok and settings.zoneOnly then
                 if not (here and ((npc.maps and npc.maps[here]) or npc.map == here)) then ok = false end
             end
         end
         if ok and s ~= "" then
-            local hay = ((npc.name or "") .. " " .. (npc.family or "")):lower()
+            local J = Journal()
+            local own = J and J.Name(id, npc) or ""
+            local hay = ((npc.name or "") .. " " .. own .. " " .. (npc.family or "")):lower()
             if not hay:find(s, 1, true) then ok = false end
         end
         if ok then
@@ -1151,7 +1171,11 @@ local function FillRow(row, entry)
         if first.pet_level and last.pet_level then
             line = line .. "  |cff999999" .. string.format(T("Pet level %d to %d."), first.pet_level, last.pet_level) .. "|r"
         end
-        if ab.learned_by and #ab.learned_by > 0 then
+        local J = Journal()
+        local note = J and J.AbilityNote(entry.ability)
+        if note then
+            line = note .. "  |cff999999" .. line .. "|r"
+        elseif ab.learned_by and #ab.learned_by > 0 then
             line = line .. "  |cffe6cc80" .. table.concat(ab.learned_by, ", ") .. "|r"
         end
         row.sub:SetText(line)
@@ -1165,7 +1189,10 @@ local function FillRow(row, entry)
             tag = tag .. "  |cff66ccff" .. string.format(T("%.1f s"), npc.speed) .. "|r"
         end
         if entry.yards then tag = tag .. "  |cff80ff80" .. YardsText(entry.yards) .. "|r" end
-        row.title:SetText(nameColour .. (npc.name or "?") .. "|r  |cffcccccc" .. T("Level") .. " " .. LevelText(npc) .. "  " .. (npc.family or "") .. "|r" .. tag)
+        local J = Journal()
+        if J and J.IsFresh(entry.id) then tag = "  |cff40ff40" .. T("NEW") .. "|r" .. tag end
+        if J and J.IsStudied(entry.id) then tag = tag .. "  |cff99d9ff" .. T("studied") .. "|r" end
+        row.title:SetText(nameColour .. (J and J.Name(entry.id, npc) or npc.name or "?") .. "|r  |cffcccccc" .. T("Level") .. " " .. LevelText(npc) .. "  " .. (npc.family or "") .. "|r" .. tag)
         PaintStar(row.star, Wished(entry.id))
         row.star:Show()
         row.map:Show()
@@ -1173,7 +1200,12 @@ local function FillRow(row, entry)
         local where = ZoneText(npc)
         local line = (where ~= "" and where or T("Zone unknown"))
         if fam and fam.foods then line = line .. "  |cff999999" .. T("Eats") .. ": " .. table.concat(fam.foods, ", ") .. "|r" end
-        if teach then line = line .. "  |cffe6cc80" .. table.concat(teach, ", ") .. "|r" end
+        local teachLine = J and J.TeachLine(entry.id)
+        if teachLine then
+            line = line .. "  " .. teachLine
+        elseif teach then
+            line = line .. "  |cffe6cc80" .. table.concat(teach, ", ") .. "|r"
+        end
         row.sub:SetText(line)
         local hasSpot = (npc.maps and next(npc.maps)) and true or false
         row.map:SetEnabled(hasSpot)
@@ -1186,12 +1218,31 @@ local function FillRow(row, entry)
         row.map:SetEnabled(c and t.ui_map_id and true or false)
         row.map:Show()
     end
+    -- The list sits on parchment: bright colours become inks.
+    row.title:SetText(Paper(row.title:GetText()))
+    row.sub:SetText(Paper(row.sub:GetText()))
     row:Show()
 end
 
 Refresh = function()
     if not (window and window:IsShown() and settings) then return end
     local mode = settings.mode
+    local J = Journal()
+    if mode == "pet" and not J then mode, settings.mode = "beasts", "beasts" end
+    window.paper.dark:SetShown(mode == "pet")
+    if mode == "pet" then
+        for _, r in ipairs(rows) do r:Hide() end
+        for _, w in ipairs({ window.family, window.ability, window.scope, window.zone, window.sort,
+                             window.search, window.hint, window.empty }) do w:Hide() end
+        window.search:ClearFocus()
+        window.summary:SetText("")
+        if window.bar then window.bar:Sync(0, 0, 1, 0) end
+        for _, tab in ipairs(window.tabs) do tab:SetActive(tab.key == mode) end
+        J.DrawPetPage(window)
+        return
+    end
+    if J then J.HidePetPage() end
+    if settings.scope == "new" and not J then settings.scope = "level" end
     if mode == "trainers" then
         BuildTrainerList()
     elseif mode == "families" then
@@ -1221,13 +1272,17 @@ Refresh = function()
     window.family:SetText(settings.family == "any" and T("Any family") or settings.family)
     local ab = Abilities()[settings.ability]
     window.ability:SetText(ab and ab.name or T("Any ability"))
-    window.scope:SetText(settings.scope == "level" and T("My level") or T("All levels"))
+    window.scope:SetText(settings.scope == "level" and T("My level") or (settings.scope == "new" and T("New for me") or T("All levels")))
     window.zone:SetText(settings.zoneOnly and T("This zone") or T("Every zone"))
     window.sort:SetText(T(SORT_TEXT[settings.sort] or SORT_TEXT.level))
     if #list == 0 then
         window.summary:SetText("")
         local empty = mode == "wish" and search == "" and "Click the star on a beast to add it here."
             or "Nothing matches. Try All levels or Every zone."
+        if mode == "beasts" and settings.scope == "new" then
+            empty = (J and J.HasKnowledge()) and "No beast at your level teaches you anything new here."
+                or "Cast Beast Training once, so the bestiary knows which ranks you have."
+        end
         window.empty:SetText(T(empty))
         window.empty:Show()
     else
@@ -1245,29 +1300,185 @@ local function Step(choices, current, back)
     return choices[idx]
 end
 
+-- ── The look: the game's portrait window and a parchment page ───────────────
+-- The same field-guide look as the Dungeon Guide: icon tabs, the search box
+-- and a gear on top, the list on parchment below in ink.
+
+local PAPER_TOP = 84
+local INK   = { 0.24, 0.14, 0.05 }
+local LABEL = { 0.48, 0.36, 0.22 }
+
+-- Colours written for a dark window, and what they become on parchment.
+local ON_PAPER = {
+    ["ffffff"] = "3d2408", ["cccccc"] = "6b4a2a", ["999999"] = "7a6a55", ["aaaaaa"] = "7a6a55",
+    ["e6cc80"] = "8a5a00", ["80ff80"] = "1a731a", ["40ff40"] = "1a731a", ["66ccff"] = "1a5a8a",
+    ["99d9ff"] = "1a5a8a", ["ffd100"] = "8a5a00", ["4fa3ff"] = "1a4fa0", ["ff5555"] = "9e1f0d",
+    ["ff4040"] = "9e1f0d", ["ff9933"] = "a04a00", ["00ff00"] = "1a731a", ["ffff00"] = "8a5a00",
+}
+Paper = function(text)
+    if type(text) ~= "string" then return text end
+    return (text:gsub("|c[fF][fF](%x%x%x%x%x%x)", function(hex)
+        local to = ON_PAPER[hex:lower()]
+        return to and ("|cff" .. to) or nil
+    end))
+end
+
+local function SetFirstTexture(tex, atlases, files)
+    for _, atlas in ipairs(atlases or {}) do
+        if C_Texture and C_Texture.GetAtlasInfo then
+            local ok, info = pcall(C_Texture.GetAtlasInfo, atlas)
+            if ok and info then
+                tex:SetAtlas(atlas)
+                return true
+            end
+        end
+    end
+    for _, file in ipairs(files or {}) do
+        if tex:SetTexture(file) ~= false then return true end
+    end
+    return false
+end
+
+local function RedButton(parent, w, text, onClick, h)
+    local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    b:SetSize(w, h or 22)
+    b:SetText(text or "")
+    if onClick then b:SetScript("OnClick", onClick) end
+    if OxedHub.UI and OxedHub.UI.ApplyRedButtonStyle then OxedHub.UI:ApplyRedButtonStyle(b) end
+    return b
+end
+
+local TAB_ICON = {
+    beasts    = "Interface\\Icons\\Ability_Hunter_BeastTaming",
+    wish      = "Interface\\Icons\\Ability_Hunter_SniperShot",
+    families  = "Interface\\Icons\\Ability_Hunter_BeastCall",
+    abilities = "Interface\\Icons\\Ability_Hunter_BeastTraining",
+    trainers  = "Interface\\Icons\\INV_Misc_Book_09",
+    pet       = "Interface\\Icons\\Ability_Hunter_BeastSoothe",
+}
+
+local function IconTab(f, key, label, x, onClick)
+    local t = CreateFrame("Button", nil, f)
+    t:SetSize(36, 36)
+    t:SetPoint("TOPLEFT", f, "TOPLEFT", x, -34)
+    t.icon = t:CreateTexture(nil, "ARTWORK")
+    t.icon:SetAllPoints()
+    if not SetFirstTexture(t.icon, nil, { TAB_ICON[key] or ICON }) then t.icon:SetTexture(ICON) end
+    t.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    t.border = t:CreateTexture(nil, "OVERLAY")
+    t.border:SetSize(60, 60)
+    t.border:SetPoint("CENTER")
+    if not SetFirstTexture(t.border, nil, { "Interface\\Buttons\\UI-Quickslot2" }) then t.border:Hide() end
+    t.selected = t:CreateTexture(nil, "OVERLAY", nil, 2)
+    t.selected:SetPoint("TOPLEFT", -3, 3)
+    t.selected:SetPoint("BOTTOMRIGHT", 3, -3)
+    if SetFirstTexture(t.selected, nil, { "Interface\\Buttons\\CheckButtonHilight" }) then
+        t.selected:SetBlendMode("ADD")
+    else
+        t.selected:SetColorTexture(1, 0.82, 0, 0.35)
+    end
+    t.selected:Hide()
+    t:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    t:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine(T(label), 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    t:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    t:SetScript("OnClick", onClick)
+    function t:SetActive(on) self.selected:SetShown(on and true or false) end
+    return t
+end
+
+-- Darker, worn edges on the parchment: a gradient from brown to clear.
+local function Edge(paper, orient, fromDark)
+    local t = paper:CreateTexture(nil, "BACKGROUND", nil, -1)
+    t:SetColorTexture(1, 1, 1, 1)
+    local ok = false
+    if CreateColor and t.SetGradient then
+        local dark, clear = CreateColor(0.25, 0.14, 0.04, 0.45), CreateColor(0.25, 0.14, 0.04, 0)
+        ok = pcall(t.SetGradient, t, orient, fromDark and dark or clear, fromDark and clear or dark)
+    end
+    if not ok then t:Hide() end
+    return t
+end
+
+local function BuildPaper(f)
+    local paper = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    paper:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -PAPER_TOP)
+    paper:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -10, 10)
+    local base = paper:CreateTexture(nil, "BACKGROUND", nil, -3)
+    base:SetAllPoints()
+    base:SetColorTexture(0.86, 0.76, 0.56, 1)
+    local grain = paper:CreateTexture(nil, "BACKGROUND", nil, -2)
+    grain:SetAllPoints()
+    if not SetFirstTexture(grain, { "QuestBG-Parchment" }, {
+        "Interface\\AchievementFrame\\UI-Achievement-Parchment-Horizontal",
+        "Interface\\QuestFrame\\QuestBG",
+    }) then grain:Hide() end
+    local l = Edge(paper, "HORIZONTAL", true)
+    l:SetPoint("TOPLEFT") l:SetPoint("BOTTOMLEFT") l:SetWidth(40)
+    local r = Edge(paper, "HORIZONTAL", false)
+    r:SetPoint("TOPRIGHT") r:SetPoint("BOTTOMRIGHT") r:SetWidth(40)
+    local t = Edge(paper, "VERTICAL", false)
+    t:SetPoint("TOPLEFT") t:SetPoint("TOPRIGHT") t:SetHeight(34)
+    local b = Edge(paper, "VERTICAL", true)
+    b:SetPoint("BOTTOMLEFT") b:SetPoint("BOTTOMRIGHT") b:SetHeight(34)
+    if paper.SetBackdrop then
+        paper:SetBackdrop({ edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 14,
+            insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+        paper:SetBackdropBorderColor(0.35, 0.22, 0.1, 1)
+    end
+    -- My pet and the beast card are drawn for a dark page: a dark leaf
+    -- over the parchment while they show.
+    paper.dark = paper:CreateTexture(nil, "ARTWORK", nil, 1)
+    paper.dark:SetPoint("TOPLEFT", 4, -4)
+    paper.dark:SetPoint("BOTTOMRIGHT", -4, 4)
+    paper.dark:SetColorTexture(0.06, 0.05, 0.05, 0.94)
+    paper.dark:Hide()
+    return paper
+end
+
 local function BuildWindow()
     if window then return end
-    local f = CreateFrame("Frame", "OxedHubHunterPetsWindow", UIParent, "BackdropTemplate")
-    window = f
-    local Panel = OxedHub.UIComponents and OxedHub.UIComponents.Panel
-    if Panel and Panel.ApplyOrnateFrame then
-        local shell = CreateFrame("Frame", nil, f, "BackdropTemplate")
-        shell:SetAllPoints(f)
-        shell:SetFrameLevel(f:GetFrameLevel())
-        shell:EnableMouse(false)
-        Panel.ApplyOrnateFrame(shell, T("Hunter Pets"), 0.96)
-    else
+    local f
+    -- The game's own portrait window; the template names differ between
+    -- clients, and asking for a missing one is an error, so each is tried.
+    for _, tpl in ipairs({ "PortraitFrameTemplate", "ButtonFrameTemplate", "BasicFrameTemplate" }) do
+        local ok, made = pcall(CreateFrame, "Frame", "OxedHubHunterPetsWindow", UIParent, tpl)
+        if ok and made then f = made break end
+    end
+    if not f then
+        f = CreateFrame("Frame", "OxedHubHunterPetsWindow", UIParent, "BackdropTemplate")
         local bg = f:CreateTexture(nil, "BACKGROUND")
         bg:SetAllPoints()
-        bg:SetColorTexture(0, 0, 0, 0.88)
-        local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-        title:SetPoint("TOP", 0, -10)
-        title:SetText(T("Hunter Pets"))
+        bg:SetColorTexture(0.1, 0.1, 0.1, 0.95)
     end
-    f.CloseButton = CreateFrame("Button", nil, f, "UIPanelCloseButton")
-    f.CloseButton:SetPoint("TOPRIGHT", f, "TOPRIGHT", -3, -3)
+    window = f
+    if ButtonFrameTemplate_HideButtonBar then pcall(ButtonFrameTemplate_HideButtonBar, f) end
+    if f.SetTitle then
+        pcall(f.SetTitle, f, T("Hunter Pets"))
+    elseif f.TitleContainer and f.TitleContainer.TitleText then
+        f.TitleContainer.TitleText:SetText(T("Hunter Pets"))
+    elseif f.TitleText then
+        f.TitleText:SetText(T("Hunter Pets"))
+    end
+    local portrait = f.PortraitContainer and f.PortraitContainer.portrait or f.portrait
+    if f.SetPortraitToAsset then
+        pcall(f.SetPortraitToAsset, f, ICON)
+    elseif portrait and SetPortraitToTexture then
+        pcall(SetPortraitToTexture, portrait, ICON)
+    end
+    if not f.CloseButton then
+        f.CloseButton = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+        f.CloseButton:SetPoint("TOPRIGHT", f, "TOPRIGHT", -3, -3)
+    end
+    -- The template's own click goes through HideUIPanel, blocked in combat.
     f.CloseButton:SetScript("OnClick", function() f:Hide() end)
+    f.paper = BuildPaper(f)
+    if OxedHub.Sign then pcall(OxedHub.Sign, OxedHub, f) end   -- the logo at once, not at the next sweep
     f:SetSize(W, H)
+    f:ClearAllPoints()
     f:SetPoint(settings.point or "CENTER", UIParent, settings.point or "CENTER", settings.x or 0, settings.y or 0)
     f:SetFrameStrata("DIALOG")
     f:SetClampedToScreen(true)
@@ -1285,68 +1496,87 @@ local function BuildWindow()
     f:Hide()
     tinsert(UISpecialFrames, "OxedHubHunterPetsWindow")
 
+    -- Filters are red buttons on the parchment; a right click steps back.
     local function Button(w, onClick)
-        local b = Tab(f, w, "", function(_, mouse) onClick(mouse == "RightButton") end, 26)
+        local b = RedButton(f.paper, w, "", function(_, mouse) onClick(mouse == "RightButton") end, 22)
         b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         return b
     end
     local function Changed() offset = 0 Refresh() end
 
+    -- Top bar: icon tabs, the search box and the gear.
     f.tabs = {}
     for i, tab in ipairs(TABS) do
-        local b = Button(100, function()
+        local b = IconTab(f, tab.key, tab.label, 74 + (i - 1) * 46, function()
             settings.mode = tab.key
             if card then card:Hide() end
             Changed()
         end)
-        b:SetText(T(tab.label))
-        b:SetPoint("TOPLEFT", 18 + (i - 1) * 104, -36)
         b.key = tab.key
         f.tabs[i] = b
     end
 
     f.family = Button(110, function(back) settings.family = Step(FamilyChoices(), settings.family, back) Changed() end)
-    -- The chosen tab's glow hangs below it: the filters sit lower, under a
-    -- thin line, so the two rows never run into each other.
-    local divider = f:CreateTexture(nil, "ARTWORK")
-    divider:SetColorTexture(1, 1, 1, 0.12)
-    divider:SetHeight(1)
-    divider:SetPoint("TOPLEFT", 18, -72)
-    divider:SetPoint("TOPRIGHT", -18, -72)
-    f.family:SetPoint("TOPLEFT", 18, -80)
+    f.family:SetPoint("TOPLEFT", f, "TOPLEFT", 26, -PAPER_TOP - 16)
     f.ability = Button(130, function(back) settings.ability = Step(AbilityChoices(), settings.ability, back) Changed() end)
     f.ability:SetPoint("LEFT", f.family, "RIGHT", 6, 0)
-    f.scope = Button(84, function() settings.scope = settings.scope == "level" and "all" or "level" Changed() end)
+    f.scope = Button(84, function(back)
+        local order = Journal() and { "level", "all", "new" } or { "level", "all" }
+        settings.scope = Step(order, settings.scope, back)
+        Changed()
+    end)
     f.scope:SetPoint("LEFT", f.ability, "RIGHT", 6, 0)
     f.zone = Button(84, function() settings.zoneOnly = not settings.zoneOnly Changed() end)
     f.zone:SetPoint("LEFT", f.scope, "RIGHT", 6, 0)
     f.sort = Button(110, function(back) settings.sort = Step(SORTS, settings.sort, back) Changed() end)
     f.sort:SetPoint("LEFT", f.zone, "RIGHT", 6, 0)
-    local opt = Button(70, function() ShowOptions() end)
-    opt:SetText(L["Options"])
-    opt:SetPoint("TOPRIGHT", -26, -108)
+    local gear = CreateFrame("Button", nil, f)
+    gear:SetSize(26, 26)
+    gear:SetPoint("TOPRIGHT", f, "TOPRIGHT", -16, -40)
+    gear.tex = gear:CreateTexture(nil, "ARTWORK")
+    gear.tex:SetAllPoints()
+    if not SetFirstTexture(gear.tex, { "QuestLog-icon-setting", "GM-icon-settings" },
+        { "Interface\\Buttons\\UI-OptionsButton" }) then
+        gear.tex:SetTexture("Interface\\Icons\\INV_Misc_Gear_01")
+    end
+    gear:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+    gear:SetScript("OnClick", function() ShowOptions() end)
+    gear:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine(L["Options"], 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    gear:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
-    local box = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
+    local okBox, box = pcall(CreateFrame, "EditBox", nil, f, "SearchBoxTemplate")
+    if not okBox or not box then box = CreateFrame("EditBox", nil, f, "InputBoxTemplate") end
     box:SetAutoFocus(false)  -- never steal the keyboard
-    box:SetSize(180, 20)
-    box:SetPoint("TOPLEFT", 24, -110)
-    box:SetScript("OnTextChanged", function(self)
+    box:ClearFocus()
+    box:SetSize(190, 20)
+    box:SetPoint("TOPLEFT", f, "TOPLEFT", 360, -42)
+    box:HookScript("OnTextChanged", function(self)
         search = self:GetText() or ""
         Changed()
     end)
     box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     box:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    if box.Instructions then box.Instructions:SetText(T("Search by name or family.")) end
     f.search = box
     local hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    hint:SetPoint("LEFT", box, "RIGHT", 8, 0)
-    hint:SetText(T("Search by name or family."))
+    hint:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 0, -2)
+    hint:SetText(box.Instructions and "" or T("Search by name or family."))
     f.hint = hint
 
-    f.summary = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.summary:SetPoint("RIGHT", opt, "LEFT", -10, 0)
+    f.summary = f.paper:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    f.summary:SetPoint("BOTTOMRIGHT", f.paper, "BOTTOMRIGHT", -26, 14)
+    f.summary:SetShadowOffset(0, 0)
+    f.summary:SetTextColor(INK[1], INK[2], INK[3])
 
-    f.empty = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    f.empty:SetPoint("TOP", 0, LIST_TOP - 60)
+    f.empty = f.paper:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    f.empty:SetPoint("TOP", f, "TOP", 0, LIST_TOP - 60)
+    f.empty:SetWidth(W - 80)
+    f.empty:SetShadowOffset(0, 0)
+    f.empty:SetTextColor(0.42, 0.38, 0.32)
     f.empty:Hide()
 
     -- The game's minimal scroll bar beside the rows; the mouse wheel moves it too.
@@ -1372,10 +1602,10 @@ local function BuildWindow()
         r:SetScript("OnMouseWheel", Wheel)
         local bg = r:CreateTexture(nil, "BACKGROUND")
         bg:SetAllPoints()
-        bg:SetColorTexture(1, 1, 1, i % 2 == 0 and 0.04 or 0.08)
+        bg:SetColorTexture(0.35, 0.22, 0.1, i % 2 == 0 and 0.05 or 0.11)
         local shine = r:CreateTexture(nil, "HIGHLIGHT")
         shine:SetAllPoints()
-        shine:SetColorTexture(1, 0.82, 0.4, 0.08)
+        shine:SetColorTexture(1, 0.9, 0.6, 0.25)
         r:SetScript("OnClick", function(self)
             local e = self.entry
             if not e then return end
@@ -1406,7 +1636,7 @@ local function BuildWindow()
         r.icon = r:CreateTexture(nil, "ARTWORK")
         r.icon:SetSize(32, 32)
         r.icon:SetPoint("LEFT", 4, 0)
-        r.map = Tab(r, 56, T("Map"), nil, 22)
+        r.map = RedButton(r, 56, T("Map"), nil, 20)
         r.map:SetPoint("RIGHT", -4, 0)
         r.map:SetScript("OnClick", function()
             local e = r.entry
@@ -1437,11 +1667,15 @@ local function BuildWindow()
         r.title:SetPoint("RIGHT", r.star, "LEFT", -6, 0)
         r.title:SetJustifyH("LEFT")
         r.title:SetWordWrap(false)
+        r.title:SetShadowOffset(0, 0)
+        r.title:SetTextColor(INK[1], INK[2], INK[3])
         r.sub = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         r.sub:SetPoint("BOTTOMLEFT", r.icon, "BOTTOMRIGHT", 8, 1)
         r.sub:SetPoint("RIGHT", r.star, "LEFT", -6, 0)
         r.sub:SetJustifyH("LEFT")
         r.sub:SetWordWrap(false)
+        r.sub:SetShadowOffset(0, 0)
+        r.sub:SetTextColor(LABEL[1], LABEL[2], LABEL[3])
         r:Hide()
         rows[i] = r
     end
@@ -1737,17 +1971,26 @@ local function CardText(id, npc)
     local seen = settings.seen and settings.seen[id]
     if seen then add(T("Seen by you"), AgoText(seen.t) .. ", " .. (MapName(seen.m) or "?")) end
     local info = teachInfo[id]
+    local J = Journal()
+    local know = J and J.HasKnowledge()
     if info then
         lines[#lines + 1] = gold .. T("Teaches") .. ":|r"
         for _, t in ipairs(info) do
             local bits = {}
             if t.level then bits[#bits + 1] = string.format(T("pet level %d"), t.level) end
             if t.cost then bits[#bits + 1] = string.format(T("%d training points"), t.cost) end
-            lines[#lines + 1] = "  " .. t.name .. " " .. t.rank
+            local text = t.name .. " " .. t.rank
+            if know and t.key then
+                text = (t.rank > J.KnownRank(t.key) and "|cff40ff40" or "|cff909090") .. text .. "|r"
+            end
+            lines[#lines + 1] = "  " .. text
                 .. (#bits > 0 and ("  |cff999999" .. table.concat(bits, ", ") .. "|r") or "")
         end
     else
         lines[#lines + 1] = "|cff999999" .. T("Teaches nothing when tamed.") .. "|r"
+    end
+    if J then
+        for _, line in ipairs(J.CardLines(id)) do lines[#lines + 1] = line end
     end
     return table.concat(lines, "\n")
 end
@@ -1762,7 +2005,13 @@ ShowCard = function(id)
     local c = card
     c.id, c.npc = id, npc
     c:Show()
-    c.name:SetText(npc.name or "?")
+    local J = Journal()
+    c.name:SetText(J and J.Name(id, npc) or npc.name or "?")
+    if J then
+        local fresh = J.IsFresh(id)
+        J.CardOpened(id)
+        if fresh then Refresh() end
+    end
     PaintStar(c.star, Wished(id))
     c.info:SetText(CardText(id, npc))
     ShowModel(c.modelBox, id, npc)
@@ -1842,12 +2091,30 @@ ShowBestiaryOptions = function()
     local API = OxedHub.ModuleAPI
     if not API or not settings then return end
     if not bestiaryWindow then
-        local w = API:CreateOptionsWindow("Bestiary and wishlist", 420, 230)
+        local w = API:CreateOptionsWindow("Bestiary and wishlist", 420, 500)
         bestiaryWindow = w
+        local function Pins()
+            local J = Journal()
+            if J then J.UpdateMapPins(true) end
+        end
         w:AddCheckbox(settings, "wishAlert", "Alert me when a beast on my wishlist is near")
         w:AddCheckbox(settings, "wishMinimap", "Show my wishlist on the minimap")
         w:AddCheckbox(settings, "models", "3D models on the beast card")
+        w:AddCheckbox(settings, "targetPanel", "Panel under the target frame for tameable beasts", nil, function()
+            local J = Journal()
+            if J then J.UpdateTargetPanel() end
+        end)
+        w:AddCheckbox(settings, "mapNew", "World map: beasts that teach you something new", nil, Pins)
+        w:AddCheckbox(settings, "mapWish", "World map: my wishlist", nil, Pins)
+        w:AddCheckbox(settings, "mapTrainers", "World map: pet trainers", nil, Pins)
+        local export = Tab(w, 200, T("Export new beasts"), function()
+            local J = Journal()
+            if J then J.ShowExport() end
+        end, 24)
+        export:SetPoint("TOPLEFT", w, "TOPLEFT", 20, w.cursorY - 2)
+        w.cursorY = w.cursorY - 36
         w:AddNote("Star a beast in the bestiary to add it. The alert uses the reminder sound and the chat and screen choices of the main options.")
+        w:AddNote("Cast Beast Training once and the bestiary knows your ranks: New for me lists the beasts that teach you something. Beasts of a pet family missing from the bestiary are noted for the export.")
     end
     bestiaryWindow:Show()
 end
@@ -1970,6 +2237,8 @@ local function Start()
             markTicker = C_Timer.NewTicker(0.1, UpdateMarks)
         end
         C_Timer.After(8, function() if petWasOut == nil then petWasOut = false end CheckPet() end)
+        local J = Journal()
+        if J then J.Start() end
     end
     UpdateIndicator()
 end
@@ -1982,6 +2251,8 @@ local function Stop()
     HideMarks(1)
     HideLowWarning()
     if window then window:Hide() end
+    local J = Journal()
+    if J then J.Stop() end
     UpdateIndicator()
 end
 
@@ -1999,6 +2270,29 @@ MinimapIcon = function()
     })
     return minimapIcon
 end
+
+-- What the journal file (HunterPetsJournal.lua) needs from this one.
+OxedHub.HunterPetsPrivate = {
+    T = T, Plain = Plain, Secret = Secret, Say = Say, ICON = ICON,
+    HAPPY_TEXT = HAPPY_TEXT, HAPPY_COLOUR = HAPPY_COLOUR,
+    Settings = function() return settings end,
+    Active = function() return running and isHunter end,
+    Window = function() return window end,
+    NPCs = NPCs, Abilities = Abilities, Families = Families, Trainers = Trainers,
+    TeachInfo = function(id) BuildTeaches() return teachInfo[id] end,
+    SpellName = SpellName, SpellIcon = SpellIcon, MapName = MapName,
+    LevelText = LevelText, ZoneText = ZoneText, BestSpot = BestSpot, SetPin = SetPin,
+    Points = Points, PlayerLevel = PlayerLevel, PlayerSide = PlayerSide, PlayerSpot = PlayerSpot,
+    NpcIDFromUnit = NpcIDFromUnit, HasPet = HasPet, HunterPetUI = HunterPetUI,
+    Happiness = Happiness, FoodText = FoodText, InCombat = InCombat,
+    ShowCard = function(id) if ShowCard then ShowCard(id) end end,
+    Refresh = function() if Refresh then Refresh() end end,
+}
+
+-- The Key Bindings panel's name for the bestiary key; set as the file loads
+-- so the key keeps its name while the module is off.
+BINDING_NAME_OXEDHUB_HUNTERPETS_TOGGLE = (GetLocale and GetLocale() == "ruRU") and "Питомцы охотника: бестиарий" or "Hunter Pets: bestiary"
+function OxedHub_HunterPetsToggle() Toggle() end
 
 SLASH_OXEDHUNTERPETS1 = "/oxpets"
 SLASH_OXEDHUNTERPETS2 = "/hunterpets"
@@ -2030,8 +2324,8 @@ loginFrame:SetScript("OnEvent", function(self)
     OxedHub.ModuleAPI:Register({
         id       = "hunterpets",
         name     = "Hunter Pets",
-        version  = "1.2.4",
-        updated  = 20261112.8, -- the game's own tab buttons and scroll bar
+        version  = "1.3.0",
+        updated  = 20261202, -- known ranks, My pet page, map pins, target panel, Beast Lore
         author   = "Oxed",
         category = "character",
         keywords = { "hunter", "pet", "tame", "beast", "feed", "happiness", "bestiary", "forever", "stable", "wishlist", "family", "ability" },
@@ -2042,6 +2336,7 @@ loginFrame:SetScript("OnEvent", function(self)
             { text = L["Show or hide"], func = function() Toggle() end },
         },
         OnOptionsShow = function() ShowOptions() end,
+        OnOpen = function() Toggle() end,
         OnEnable = function(_, cfg)
             EnsureLists(cfg)
             settings = cfg

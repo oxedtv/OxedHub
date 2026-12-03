@@ -280,10 +280,21 @@ function OxMythicLooterSettingsDropdownMixin:Init()
         CreateSettingCheckbox(generalMenu, L["Wide mode"], "settings.wideMode");
 
         generalMenu:CreateDivider();
+        -- The game no longer shows which bonus rolls were used, so there is
+        -- nothing to scan. With SimulationCraft installed the button reads
+        -- its saved list of this character's rolls again; without it, it
+        -- stays greyed out and says why.
         local rescanButton = generalMenu:CreateButton(L["Rescan bonus rolls"], function()
-            Voidcore:CheckAll(true);
+            if (not InCombatLockdown()) then
+                Voidcore:ImportSimc();
+            end
         end);
-        rescanButton:SetEnabled(UnitLevel("player") == 90);
+        if (SimulationCraftDB) then
+            SetTooltip(rescanButton, L["Reads this character's bonus rolls from SimulationCraft again."]);
+        else
+            rescanButton:SetEnabled(false);
+            SetTooltip(rescanButton, L["Blizzard no longer shows which bonus rolls have been used, so past rolls can no longer be detected."]);
+        end
 
         local accessibilityMenu = rootDescription:CreateButton(ACCESSIBILITY_LABEL);
 

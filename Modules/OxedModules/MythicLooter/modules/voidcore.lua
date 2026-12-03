@@ -13,11 +13,6 @@ local itemChest; -- Cache
 
 local OTHER_SLOT = 14;
 
-local POLL_INTERVAL = 0.3;
-local EMPTY_ATTEMPTS = 5;
-local STABLE_NEEDED = 3;
-local MAX_ATTEMPTS = 10;
-
 local MIRROR_ITEMS = {
     [249806] = 260235 -- Strahlende Feder - Umbralfeder
 };
@@ -44,26 +39,6 @@ local function MatchesSpec(item, classId, specId)
     end
 
     return false;
-end
-
-local function GetRemainingNames(data)
-    local names = {};
-
-    if (not data or not data.lines) then
-        return names;
-    end
-
-    for i = #data.lines, 1, -1 do
-        local name = (data.lines[i].leftText or ""):match("^%s*%-%s*(.+)$");
-
-        if (name) then
-            names[name] = true;
-        elseif (next(names)) then
-            break;
-        end
-    end
-
-    return names;
 end
 
 function Voidcore:IsEligible(itemId)
@@ -156,140 +131,41 @@ function Voidcore:GetSourceItems(chestItemId, specId)
     return results;
 end
 
-function Voidcore:ApplyResults(candidates, remaining)
-    for _, itemId in ipairs(candidates) do
-        local item = Item:CreateFromItemID(itemId);
-        item:ContinueOnItemLoad(function()
-            local name = item:GetItemName();
-            local obtained = name ~= nil and not remaining[name];
-
-            if (obtained) then
-                self:SetUsed(itemId, true);
-            end
-        end);
-    end
-end
-
 function Voidcore:ResetSource(candidates)
     for _, itemId in ipairs(candidates) do
         self:SetUsed(itemId, nil);
     end
 end
 
-function Voidcore:CheckSupply(chestItemId, OnDone)
-    local specId = Character:GetLootSpecId();
-    local candidates = self:GetSourceItems(chestItemId, specId);
-
-    if (#candidates == 0) then
-        if (OnDone) then
-            OnDone(0);
-        end
+-- The game no longer shows which bonus rolls were already used, so past rolls
+-- cannot be read from the chest's tooltip any more. SimulationCraft keeps a
+-- list of this character's rolls; when it is installed, take them from there.
+-- Every step is guarded: that file belongs to another addon and its shape can
+-- change.
+function Voidcore:ImportSimc()
+    if (type(SimulationCraftDB) ~= "table" or type(SimulationCraftDB.char) ~= "table") then
+        return;
+    end
+    if (not (C_SeasonInfo and C_SeasonInfo.GetCurrentDisplaySeasonID)) then
         return;
     end
 
-    local attempts = 0;
-    local prevCount = -1;
-    local stableHits = 0;
-
-    local function Poll()
-        attempts = attempts + 1;
-
-        local data = C_TooltipInfo.GetItemByID(chestItemId);
-        local remaining = GetRemainingNames(data);
-
-        local count = 0;
-        for _ in pairs(remaining) do
-            count = count + 1;
-        end
-
-        if (count == 0) then
-            if (attempts >= EMPTY_ATTEMPTS) then
-                -- No loot list found -> do nothing
-                if (OnDone) then
-                    OnDone(0);
-                end
-            else
-                C_Timer.After(POLL_INTERVAL, Poll);
-            end
-
-            return;
-        end
-
-        if (count == prevCount) then
-            stableHits = stableHits + 1;
-
-            if (stableHits >= STABLE_NEEDED) then
-                if (count >= #candidates) then
-                    -- Full pool visible -> fresh character or reset, clear all source items
-                    self:ResetSource(candidates);
-
-                    if (OnDone) then
-                        OnDone(0);
-                    end
-                else
-                    self:ApplyResults(candidates, remaining);
-
-                    if (OnDone) then
-                        OnDone(#candidates - count);
-                    end
-                end
-                return;
-            end
-        else
-            prevCount = count;
-            stableHits = 1;
-        end
-
-        if (attempts >= MAX_ATTEMPTS) then
-            if (OnDone) then
-                OnDone(0);
-            end
-            return;
-        end
-
-        C_Timer.After(POLL_INTERVAL, Poll);
+    -- The player's name can be a secret in combat; the whole lookup stays in
+    -- pcall so a bad read only skips the import.
+    local ok, simcData = pcall(function()
+        return SimulationCraftDB.char[UnitName("player") .. " - " .. GetRealmName()];
+    end);
+    if (not ok or type(simcData) ~= "table" or type(simcData.bonusRolls) ~= "table") then
+        return;
     end
 
-    Poll();
-end
+    local seasonId = C_SeasonInfo.GetCurrentDisplaySeasonID();
 
-function Voidcore:CheckAll(rescan)
-    local chestIds = {};
-    for chestItemId in pairs(KeystoneLoot.VoidcoreDatabase) do
-        table.insert(chestIds, chestItemId);
-    end
-
-    local prefix = "|cff9d5db8KeystoneLoot|r: ";
-
-    if (rescan) then
-        print(prefix .. L["Rescanning for bonus rolls..."]);
-    else
-        print(prefix .. L["Checking for past bonus rolls (one time)..."]);
-    end
-
-    local total = 0;
-    local index = 0;
-
-    local function Next(obtained)
-        total = total + (obtained or 0);
-
-        index = index + 1;
-        local chestItemId = chestIds[index];
-        if (not chestItemId) then
-            if (total > 0) then
-                print(prefix .. string.format(L["%d past |4bonus roll:bonus rolls; detected."], total));
-            else
-                print(prefix .. L["No untracked bonus rolls found."]);
-            end
-
-            DB:Set("voidcoreChecked", true);
-            return;
+    for _, roll in ipairs(simcData.bonusRolls) do
+        if (type(roll) == "table" and roll.season == seasonId and type(roll.itemId) == "number") then
+            self:OnBonusRoll(roll.itemId);
         end
-
-        self:CheckSupply(chestItemId, Next);
     end
-
-    Next();
 end
 
 function Voidcore:OnBonusRoll(itemId)

@@ -15,6 +15,7 @@ ignore:
   - .pkgmeta
   - README.md
   - CLAUDE.md
+  - RESTYLE.md
   - scripts
 
 # No manual-changelog on purpose: the packager builds release notes from the
