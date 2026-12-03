@@ -889,3 +889,6 @@ L["•  New look for Forever windows: Dungeon Guide, Hunter Pets, Group Finder, 
 L["•  Dungeon Guide: every dungeon's bosses, loot and tactics, plus a Best in slot route."] = "•  Guía de mazmorras: jefes, botín y tácticas de cada mazmorra, y una ruta al mejor equipo."
 L["•  Module cards: an Open button and a gear for options."] = "•  Tarjetas de módulos: un botón Abrir y un engranaje para las opciones."
 L["•  Hunter Pets: your pet page, map pins and what each beast teaches you."] = "•  Hunter Pets: página de tu mascota, marcas en el mapa y lo que te enseña cada bestia."
+
+-- 2.4.92
+L["Aura Gained/Lost triggers work in Forever: buffs such as the Warlock's Shadow Trance now set them off."] = "Los disparadores de aura ganada/perdida funcionan en Forever: beneficios como el Trance de las Sombras del brujo ahora los activan."

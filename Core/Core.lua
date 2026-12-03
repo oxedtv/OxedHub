@@ -585,7 +585,7 @@ function Core:BuildAuraSpellCache()
     if not Core.spellCache then Core.spellCache = {} end
     
     local function cacheAuras(filter)
-        if C_UnitAuras.GetUnitAuras then
+        if C_UnitAuras and C_UnitAuras.GetUnitAuras then
             local success, auraList = pcall(C_UnitAuras.GetUnitAuras, "player", filter)
             if success and auraList then
                 for _, aura in ipairs(auraList) do
@@ -1659,8 +1659,24 @@ local function ScanUnitAuras(filter, buffer)
     for i=1, #buffer do buffer[i] = nil end
     
     local outIdx = 1
+    -- Clients without C_UnitAuras (Forever builds) still have UnitAura: build
+    -- the same table from its returns. No instance number there, so ApplyAura
+    -- keys those auras by spell id.
+    local byIndex = C_UnitAuras and C_UnitAuras.GetAuraDataByIndex
     for i = 1, 40 do
-        local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, filter)
+        local ok, aura
+        if byIndex then
+            ok, aura = pcall(byIndex, "player", i, filter)
+        elseif UnitAura then
+            local okU, name, icon, count, _, duration, expirationTime, source, _, _, spellId = pcall(UnitAura, "player", i, filter)
+            ok = okU
+            if okU and name then
+                aura = { name = name, icon = icon, applications = count or 0, duration = duration,
+                         expirationTime = expirationTime, sourceUnit = source, spellId = spellId }
+            end
+        else
+            break
+        end
         if ok and not aura then 
             if OxedHub.debug then print("[OxedHub-Debug] ScanUnitAuras broke at index:", i, "for filter:", filter) end
             break 
@@ -1876,9 +1892,8 @@ local function ApplyAura(aura, prefix, into, auraCache, spellCache)
         print("[OxedHub-Debug] Raw Aura:", tostring(name), "ID:", tostring(spellId), "isSecretID:", tostring(CheckSecretValue(spellId)), "isSecretName:", tostring(CheckSecretValue(name)))
     end
 
-    if not instanceId then return nil end
-
-    local plainInstance = not CheckSecretValue(instanceId)
+    -- No instance number (UnitAura on older clients): keyed by spell id below.
+    local plainInstance = instanceId ~= nil and not CheckSecretValue(instanceId)
     local existing = plainInstance and auraCache[instanceId] or nil
 
     local realSpellID = nil

@@ -821,7 +821,7 @@ L["ANIM_PLAY"] = "Запуск"
 L["ANIM_STOP"] = "Стоп"
 L["ANIM_SAVE"] = "Сохранить анимацию"
 
-L["RELEASE_TITLE"] = "Релиз 2.4.91"
+L["RELEASE_TITLE"] = "Релиз 2.4.92"
 L["RELEASE_SUBTITLE"] = "Что нового в этом обновлении"
 L["ANIM_CUSTOM_TITLE"] = "Собственные анимации"
 L["ANIM_CUSTOM_DESC"] = "Управляйте своей библиотекой анимаций здесь. Используйте кнопку Добавить анимацию для настройки кастомных спрайт-листов."
@@ -6581,3 +6581,6 @@ L["•  New look for Forever windows: Dungeon Guide, Hunter Pets, Group Finder, 
 L["•  Dungeon Guide: every dungeon's bosses, loot and tactics, plus a Best in slot route."] = "•  Путеводитель: боссы, добыча и тактика всех подземелий и маршрут к лучшим вещам."
 L["•  Module cards: an Open button and a gear for options."] = "•  Карточки модулей: кнопка «Открыть» и шестерёнка для настроек."
 L["•  Hunter Pets: your pet page, map pins and what each beast teaches you."] = "•  Hunter Pets: страница питомца, метки на карте и чему учит каждый зверь."
+
+-- 2.4.92
+L["Aura Gained/Lost triggers work in Forever: buffs such as the Warlock's Shadow Trance now set them off."] = "Триггеры «Аура получена/потеряна» работают в Forever: баффы вроде «Теневого транса» чернокнижника теперь их запускают."

@@ -70,6 +70,12 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.4.92",
+        lines = {
+            { "FIXED", "Aura Gained/Lost triggers work in Forever: buffs such as the Warlock's Shadow Trance now set them off.", "forever" },
+        },
+    },
+    {
         version = "2.4.91",
         lines = {
             { "NEW", "Hunter Pets reads Beast Training and your stable: every beast shows the ranks it would teach you that you do not know yet, and New for me lists only those.", "forever" },
