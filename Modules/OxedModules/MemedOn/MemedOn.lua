@@ -221,10 +221,11 @@ function OxedHub.MemedOn:RunTriggerEffect(effectName, force)
 end
 
 -- ── Meme Toast: the card on screen when something matches ──────────────────
--- A dark card with a neutral edge and a coloured strip down its left side
--- (purple for chat, blue for a spell, red for a kill), a big emoji that pops
--- in, the match in large white text, a small "OxMemes · source" line and a
--- bar along the bottom that runs down until the card fades out.
+-- Dressed like the game's own alerts: the dialog box's dark background and
+-- carved border, a gold header plate reading "OxMemes", a big emoji that pops
+-- in on a glow of the match's colour (purple for chat, blue for a spell, red
+-- for a kill), the match in gold game text with its source under it, and a
+-- thin bar along the bottom that runs down until the card fades out.
 -- Nothing animates the card's own alpha while a secret could drive it: the
 -- card only ever shows plain text, so the fade is safe here.
 
@@ -243,7 +244,7 @@ local TOAST_HOLD = 3.0       -- seconds on screen before the fade
 local TOAST_FADE = 0.5
 
 local toastFrame = CreateFrame("Frame", "OxedHubMemedOnToast", UIParent, "BackdropTemplate")
-toastFrame:SetSize(340, 62)
+toastFrame:SetSize(340, 74)
 toastFrame:SetPoint("TOP", UIParent, "TOP", 0, -115)
 toastFrame:SetFrameStrata("FULLSCREEN_DIALOG")
 toastFrame:SetClampedToScreen(true)
@@ -253,35 +254,31 @@ toastFrame:RegisterForDrag("LeftButton")
 toastFrame:SetScript("OnDragStart", toastFrame.StartMoving)
 toastFrame:SetScript("OnDragStop", toastFrame.StopMovingOrSizing)
 toastFrame:SetBackdrop({
-    bgFile = "Interface\\Buttons\\WHITE8X8",
-    edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-    edgeSize = 12,
-    insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    bgFile   = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
+    edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+    tile = true, tileSize = 32, edgeSize = 24,
+    insets = { left = 7, right = 7, top = 7, bottom = 7 },
 })
-toastFrame:SetBackdropColor(0.06, 0.06, 0.08, 0.95)
-toastFrame:SetBackdropBorderColor(0.38, 0.38, 0.42, 1)
+toastFrame:SetBackdropColor(1, 1, 1, 1)
+toastFrame:SetBackdropBorderColor(1, 1, 1, 1)
 toastFrame:Hide()
 
--- A soft light across the top half, so the card is not one flat colour.
-toastFrame.shine = toastFrame:CreateTexture(nil, "BORDER")
-toastFrame.shine:SetPoint("TOPLEFT", 4, -4)
-toastFrame.shine:SetPoint("TOPRIGHT", -4, -4)
-toastFrame.shine:SetHeight(26)
-toastFrame.shine:SetColorTexture(1, 1, 1, 0.04)
-
--- The coloured strip down the left edge.
-toastFrame.accent = toastFrame:CreateTexture(nil, "ARTWORK")
-toastFrame.accent:SetPoint("TOPLEFT", 4, -4)
-toastFrame.accent:SetPoint("BOTTOMLEFT", 4, 4)
-toastFrame.accent:SetWidth(3)
+-- The gold plate on the top edge, as on the game's dialogs.
+toastFrame.header = toastFrame:CreateTexture(nil, "ARTWORK", nil, 3)
+toastFrame.header:SetTexture("Interface\\DialogFrame\\UI-DialogBox-Header")
+toastFrame.header:SetSize(200, 50)
+toastFrame.header:SetPoint("TOP", toastFrame, "TOP", 0, 14)
+toastFrame.headerText = toastFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+toastFrame.headerText:SetPoint("TOP", toastFrame.header, "TOP", 0, -10)
+toastFrame.headerText:SetText("OxMemes")
 
 -- The emoji, and a faint glow of the accent colour behind it.
 toastFrame.glow = toastFrame:CreateTexture(nil, "ARTWORK", nil, 1)
-toastFrame.glow:SetSize(58, 58)
-toastFrame.glow:SetPoint("LEFT", toastFrame, "LEFT", 4, 0)
+toastFrame.glow:SetSize(64, 64)
+toastFrame.glow:SetPoint("LEFT", toastFrame, "LEFT", 6, -2)
 toastFrame.glow:SetTexture("Interface\\Cooldown\\star4")
 toastFrame.glow:SetBlendMode("ADD")
-toastFrame.glow:SetAlpha(0.35)
+toastFrame.glow:SetAlpha(0.45)
 
 toastFrame.icon = toastFrame:CreateTexture(nil, "ARTWORK", nil, 2)
 toastFrame.icon:SetSize(46, 46)
@@ -312,30 +309,32 @@ do
     toastFrame.pop = pop
 end
 
-toastFrame.caption = toastFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-toastFrame.caption:SetPoint("TOPLEFT", toastFrame, "TOPLEFT", 66, -10)
-toastFrame.caption:SetPoint("RIGHT", toastFrame, "RIGHT", -12, 0)
-toastFrame.caption:SetJustifyH("LEFT")
-
-toastFrame.title = toastFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
-toastFrame.title:SetPoint("TOPLEFT", toastFrame.caption, "BOTTOMLEFT", 0, -3)
-toastFrame.title:SetPoint("RIGHT", toastFrame, "RIGHT", -12, 0)
+-- The match in gold, as the game writes its headings; the source under it.
+-- TOPLEFT + TOPRIGHT, never TOPLEFT + RIGHT: RIGHT pins the vertical centre.
+toastFrame.title = toastFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+toastFrame.title:SetPoint("TOPLEFT", toastFrame, "TOPLEFT", 74, -22)
+toastFrame.title:SetPoint("TOPRIGHT", toastFrame, "TOPRIGHT", -16, -22)
 toastFrame.title:SetJustifyH("LEFT")
-toastFrame.title:SetTextColor(1, 1, 1)
 if toastFrame.title.SetWordWrap then toastFrame.title:SetWordWrap(false) end
+
+toastFrame.caption = toastFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+toastFrame.caption:SetPoint("TOPLEFT", toastFrame.title, "BOTTOMLEFT", 0, -4)
+toastFrame.caption:SetPoint("TOPRIGHT", toastFrame.title, "BOTTOMRIGHT", 0, -4)
+toastFrame.caption:SetJustifyH("LEFT")
+if toastFrame.caption.SetWordWrap then toastFrame.caption:SetWordWrap(false) end
 
 -- Kept for older callers; the source now rides in the caption.
 toastFrame.sub = toastFrame.caption
 
 -- The bar that runs down while the card is up.
 toastFrame.timer = toastFrame:CreateTexture(nil, "OVERLAY")
-toastFrame.timer:SetPoint("BOTTOMLEFT", toastFrame, "BOTTOMLEFT", 7, 5)
+toastFrame.timer:SetPoint("BOTTOMLEFT", toastFrame, "BOTTOMLEFT", 10, 9)
 toastFrame.timer:SetHeight(2)
 toastFrame.timerTrack = toastFrame:CreateTexture(nil, "ARTWORK")
-toastFrame.timerTrack:SetPoint("BOTTOMLEFT", toastFrame, "BOTTOMLEFT", 7, 5)
-toastFrame.timerTrack:SetPoint("BOTTOMRIGHT", toastFrame, "BOTTOMRIGHT", -7, 5)
+toastFrame.timerTrack:SetPoint("BOTTOMLEFT", toastFrame, "BOTTOMLEFT", 10, 9)
+toastFrame.timerTrack:SetPoint("BOTTOMRIGHT", toastFrame, "BOTTOMRIGHT", -10, 9)
 toastFrame.timerTrack:SetHeight(2)
-toastFrame.timerTrack:SetColorTexture(1, 1, 1, 0.08)
+toastFrame.timerTrack:SetColorTexture(0, 0, 0, 0.5)
 
 -- Slides down a little and fades in, holds, then fades out.
 local toastShownAt = 0
@@ -372,19 +371,17 @@ local function ShowMemeToast(title, subtitle, icon, kind)
     if not settings or not settings.showMemeToast then return end
     kind = TOAST_COLOURS[kind] and kind or "chat"
     local colour = TOAST_COLOURS[kind]
-    toastFrame.accent:SetColorTexture(colour[1], colour[2], colour[3], 1)
     toastFrame.timer:SetColorTexture(colour[1], colour[2], colour[3], 0.9)
     toastFrame.glow:SetVertexColor(colour[1], colour[2], colour[3])
-    toastFrame.caption:SetTextColor(colour[1], colour[2], colour[3])
     toastFrame.icon:SetTexture(icon or TOAST_ICONS[kind])
 
     -- A caster name can be a secret in a fight: then the line says less.
     local source = subtitle
     if issecretvalue and issecretvalue(source) then source = nil end
     if type(source) == "string" and source ~= "" then
-        toastFrame.caption:SetText("OxMemes  |cff9a9aa0·|r  |cffd0d0d8" .. source .. "|r")
+        toastFrame.caption:SetText(source)
     else
-        toastFrame.caption:SetText("OxMemes")
+        toastFrame.caption:SetText("")
     end
     toastFrame.title:SetText(title or L["Meme Alert"])
 
@@ -394,7 +391,7 @@ local function ShowMemeToast(title, subtitle, icon, kind)
         toastFrame.home = { point or "TOP", nil, relPoint or "TOP", x or 0, y or -115 }
         toastFrame.lastSlide = nil
     end
-    toastFull = toastFrame:GetWidth() - 14
+    toastFull = toastFrame:GetWidth() - 20
     toastShownAt = GetTime()
     toastFrame:SetAlpha(0)
     toastFrame:Show()

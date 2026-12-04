@@ -892,3 +892,11 @@ L["•  Hunter Pets: your pet page, map pins and what each beast teaches you."] 
 
 -- 2.4.92
 L["Aura Gained/Lost triggers work in Forever: buffs such as the Warlock's Shadow Trance now set them off."] = "Los disparadores de aura ganada/perdida funcionan en Forever: beneficios como el Trance de las Sombras del brujo ahora los activan."
+
+-- 2.4.93
+L["Module preview: rest the mouse on a card on the Modules page for a short demo of what the module does, how to switch it on and where its options are. It never opens in a fight."] = "Vista previa de módulos: deja el ratón sobre una tarjeta en la página Módulos para ver una breve demostración de lo que hace el módulo, cómo activarlo y dónde están sus opciones. Nunca se abre en combate."
+L["OxMemes: the alert in the middle of the screen looks like the game's own windows, with a gold OxMemes plate, the match in gold and who said or cast it under it."] = "OxMemes: el aviso en el centro de la pantalla se parece a las ventanas del propio juego, con una placa dorada de OxMemes, la coincidencia en dorado y debajo quién lo dijo o lanzó."
+L["OxedHub Meme Pack has new sounds. Update it on CurseForge to get them."] = "OxedHub Meme Pack tiene sonidos nuevos. Actualízalo en CurseForge para tenerlos."
+L["•  Module preview: hover a card to see what the module does."] = "•  Vista previa de módulos: pasa el ratón sobre una tarjeta para ver qué hace el módulo."
+L["•  OxMemes alerts now look like the game's own windows."] = "•  Los avisos de OxMemes ahora se parecen a las ventanas del juego."
+L["•  Meme Pack: new sounds, update it on CurseForge."] = "•  Meme Pack: sonidos nuevos, actualízalo en CurseForge."

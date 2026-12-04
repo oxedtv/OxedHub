@@ -821,7 +821,7 @@ L["ANIM_PLAY"] = "Запуск"
 L["ANIM_STOP"] = "Стоп"
 L["ANIM_SAVE"] = "Сохранить анимацию"
 
-L["RELEASE_TITLE"] = "Релиз 2.4.92"
+L["RELEASE_TITLE"] = "Релиз 2.4.93"
 L["RELEASE_SUBTITLE"] = "Что нового в этом обновлении"
 L["ANIM_CUSTOM_TITLE"] = "Собственные анимации"
 L["ANIM_CUSTOM_DESC"] = "Управляйте своей библиотекой анимаций здесь. Используйте кнопку Добавить анимацию для настройки кастомных спрайт-листов."
@@ -6584,3 +6584,21 @@ L["•  Hunter Pets: your pet page, map pins and what each beast teaches you."] 
 
 -- 2.4.92
 L["Aura Gained/Lost triggers work in Forever: buffs such as the Warlock's Shadow Trance now set them off."] = "Триггеры «Аура получена/потеряна» работают в Forever: баффы вроде «Теневого транса» чернокнижника теперь их запускают."
+
+-- Module preview (hovering a card)
+L["It is on. Untick Enabled on the card to stop it."] = "Модуль включён. Снимите галочку «Включён» на карточке, чтобы остановить его."
+L["Tick Enabled on the card to switch it on."] = "Поставьте галочку «Включён» на карточке, чтобы включить модуль."
+L["Click Open, or the icon, to show its window."] = "Нажмите «Открыть» или иконку, чтобы показать его окно."
+L["It then works on its own, with nothing to open."] = "Дальше он работает сам, открывать ничего не нужно."
+L["An addon OxedHub found installed."] = "Аддон, который OxedHub нашёл среди установленных."
+L["Switch it on or off in the game's AddOns list."] = "Включается и выключается в списке модификаций игры."
+L["Open options"] = "Открыть настройки"
+L["the gear at the card's top right"] = "шестерёнка в правом верхнем углу карточки"
+
+-- 2.4.93
+L["Module preview: rest the mouse on a card on the Modules page for a short demo of what the module does, how to switch it on and where its options are. It never opens in a fight."] = "Превью модулей: задержите мышь на карточке на странице «Модули», и появится короткая демонстрация того, что делает модуль, как его включить и где его настройки. В бою не открывается."
+L["OxMemes: the alert in the middle of the screen looks like the game's own windows, with a gold OxMemes plate, the match in gold and who said or cast it under it."] = "OxMemes: оповещение в центре экрана выглядит как окна самой игры: золотая плашка OxMemes, совпадение золотым текстом и под ним — кто это написал или применил."
+L["OxedHub Meme Pack has new sounds. Update it on CurseForge to get them."] = "В OxedHub Meme Pack новые звуки. Обновите его на CurseForge, чтобы их получить."
+L["•  Module preview: hover a card to see what the module does."] = "•  Превью модулей: наведите на карточку и посмотрите, что делает модуль."
+L["•  OxMemes alerts now look like the game's own windows."] = "•  Оповещения OxMemes теперь выглядят как окна самой игры."
+L["•  Meme Pack: new sounds, update it on CurseForge."] = "•  Meme Pack: новые звуки, обновите его на CurseForge."

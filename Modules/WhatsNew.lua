@@ -70,6 +70,14 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.4.93",
+        lines = {
+            { "NEW", "Module preview: rest the mouse on a card on the Modules page for a short demo of what the module does, how to switch it on and where its options are. It never opens in a fight.", "both" },
+            { "CHANGED", "OxMemes: the alert in the middle of the screen looks like the game's own windows, with a gold OxMemes plate, the match in gold and who said or cast it under it.", "both" },
+            { "NEW", "OxedHub Meme Pack has new sounds. Update it on CurseForge to get them.", "both" },
+        },
+    },
+    {
         version = "2.4.92",
         lines = {
             { "FIXED", "Aura Gained/Lost triggers work in Forever: buffs such as the Warlock's Shadow Trance now set them off.", "forever" },

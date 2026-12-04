@@ -1959,7 +1959,15 @@ function ModuleAPI:RefreshModulesTab()
             })
             card:SetBackdropColor(0.1, 0.1, 0.1, 0.8)
             card:SetBackdropBorderColor(0.5, 0.5, 0.5, 1)
-            
+
+            -- Hovering the card opens the preview beside it (ModulePreview.lua).
+            -- It closes itself once the mouse is off the card, so the card's
+            -- own buttons keep it open and no OnLeave is needed here.
+            card:EnableMouse(true)
+            card:SetScript("OnEnter", function(self)
+                if ModuleAPI.QueuePreview then ModuleAPI:QueuePreview(self) end
+            end)
+
             local icon = card:CreateTexture(nil, "ARTWORK")
             icon:SetSize(40, 40)
             icon:SetPoint("TOPLEFT", card, "TOPLEFT", 15, -15)
