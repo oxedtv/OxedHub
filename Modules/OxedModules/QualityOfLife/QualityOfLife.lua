@@ -12,9 +12,12 @@
 --     toasts, or let the toasts pass clicks through.
 --   * Secrets: a checklist of secret mounts, pets, toys and puzzles whose
 --     steps tick off by themselves (Secrets.lua, /oxsecrets).
---   * Automation (Automation.lua, its own options window): skip cinematics,
+--   * Automation (Automation.lua, its own tab in the options window): skip cinematics,
 --     hide chosen red errors, open boxes, learn mounts / pets / toys, the
 --     combat log, and the keystone at the font.
+--   * Social Guard (SocialGuard.lua, its own tab in the options window): decline duels
+--     and invites from strangers, accept invites from guild and friends,
+--     summons and resurrections.
 --
 -- ⚠ Notes for whoever edits this next:
 --   * Handy Lockpick puts a SecureActionButton over the bag slot while the
@@ -69,6 +72,14 @@ local DEFAULTS = {
     logPvP         = false,
     keyInsert      = false,    -- put the key into the font
     keyStartOnPull = false,    -- start the key when a pull timer ends
+    -- Social Guard (SocialGuard.lua). Off until chosen: these answer popups.
+    sgDuels          = false,  -- decline duels from strangers
+    sgPetDuels       = false,  -- decline pet battle duels from strangers
+    sgDeclineInvites = false,  -- decline group invites from strangers
+    sgAcceptInvites  = false,  -- accept group invites from guild and friends
+    sgSummons        = false,  -- accept summons
+    sgResurrect      = false,  -- accept resurrections
+    sgChat           = true,   -- say in chat what was done
     -- learnPoint / learnX / learnY are written when the learn button is moved.
     -- secretsChain (furthest step of in-order chains, per character) is a
     -- table and is made in Secrets:Start.
@@ -629,6 +640,10 @@ local function Apply()
     if auto then
         if running then auto:Start(settings) else auto:Stop() end
     end
+    local social = OxedHub.QoLSocial
+    if social then
+        if running then social:Start(settings) else social:Stop() end
+    end
 end
 
 local function Start()
@@ -644,6 +659,7 @@ local function Stop()
     StopClutter()
     if OxedHub.QoLSecrets then OxedHub.QoLSecrets:Stop() end
     if OxedHub.QoLAuto then OxedHub.QoLAuto:Stop() end
+    if OxedHub.QoLSocial then OxedHub.QoLSocial:Stop() end
 end
 
 -- ── Options ─────────────────────────────────────────────────────────────────
@@ -658,7 +674,7 @@ local function SecretsIcon()
         hint = L["Click: the Secrets list. Right-click: options."],
         onClick = function(mouse)
             if mouse == "RightButton" then
-                if OxedHub.QoLShowOptions then OxedHub.QoLShowOptions() end
+                if OxedHub.QoLShowOptions then OxedHub.QoLShowOptions("secrets") end
             elseif OxedHub.QoLSecrets then
                 OxedHub.QoLSecrets:Toggle()
             end
@@ -672,45 +688,124 @@ local function ApplyIcon()
     if icon then icon:Apply(running and settings.secrets and settings.secretsMinimap == true) end
 end
 
--- A gold heading with a line under it, starting a part of the window.
-local function Heading(w, text)
-    local fs = w:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    fs:SetPoint("TOPLEFT", w, "TOPLEFT", 20, w.cursorY - 12)
+-- ── The options window ──────────────────────────────────────────────────────
+-- One wide window, a tab per part and two columns on each tab. Each column is
+-- given the window's own builders (AddCheckbox, AddChoice...) and a Heading,
+-- so Automation.lua and SocialGuard.lua fill their tabs the same way
+-- (Auto:Build / Social:Build). The columns share the window's checks list, so
+-- opening the window refreshes every tab.
+
+local WINDOW_W = 860
+local COL_W = 420
+local PAGE_Y = -78          -- under the tab strip
+local BUILDERS = { "AddCheckbox", "AddSlider", "AddNote", "AddChoice", "AddSoundPicker", "AddColour", "AddModuleLinks" }
+local TAB_TEMPLATES = { "PanelTopTabButtonTemplate", "TabButtonTemplate" }
+
+local TABS = {
+    { key = "general",    name = "General",
+      intro = "Lockpicking, your arrow on the map, waypoints from chat and a quieter screen." },
+    { key = "automation", name = "Automation",
+      intro = "Things done for you: skipping cinematics, hiding red errors, opening boxes, the combat log and your keystone." },
+    { key = "social",     name = "Social Guard",
+      intro = "Duels, group invites, summons and resurrections answered for you." },
+    { key = "secrets",    name = "Secrets",
+      intro = "A checklist of secret mounts, pets, toys and puzzles that ticks itself off." },
+}
+
+-- A gold heading with a line under it, starting a part of a column.
+local function Heading(col, text)
+    local fs = col:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    fs:SetPoint("TOPLEFT", col, "TOPLEFT", 20, col.cursorY - 12)
     fs:SetText(L[text])
-    local line = w:CreateTexture(nil, "ARTWORK")
+    local line = col:CreateTexture(nil, "ARTWORK")
     line:SetColorTexture(0.85, 0.68, 0.32, 0.5)
-    line:SetHeight(1)
+    line:SetSize(COL_W - 40, 1)
     line:SetPoint("TOPLEFT", fs, "BOTTOMLEFT", 0, -3)
-    line:SetPoint("RIGHT", w, "RIGHT", -20, 0)
-    w.cursorY = w.cursorY - 12 - fs:GetStringHeight() - 8
+    col.cursorY = col.cursorY - 12 - fs:GetStringHeight() - 8
 end
 
 -- A one-line state under a heading, refreshed whenever the window opens.
-local function StatusLine(w)
-    local fs = w:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    fs:SetPoint("TOPLEFT", w, "TOPLEFT", 22, w.cursorY - 2)
-    fs:SetWidth(w:GetWidth() - 44)
+local function StatusLine(col)
+    local fs = col:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    fs:SetPoint("TOPLEFT", col, "TOPLEFT", 22, col.cursorY - 2)
+    fs:SetWidth(COL_W - 44)
     fs:SetJustifyH("LEFT")
-    w.cursorY = w.cursorY - 18
+    col.cursorY = col.cursorY - 18
     return fs
 end
 
-local function Buttons(w, list)
+local function Buttons(col, list)
     local prev
     for _, item in ipairs(list) do
-        local b = CreateFrame("Button", nil, w, "UIPanelButtonTemplate")
+        local b = CreateFrame("Button", nil, col, "UIPanelButtonTemplate")
         b:SetSize(item.width or 150, 22)
         if prev then
             b:SetPoint("LEFT", prev, "RIGHT", 8, 0)
         else
-            b:SetPoint("TOPLEFT", w, "TOPLEFT", 22, w.cursorY - 6)
+            b:SetPoint("TOPLEFT", col, "TOPLEFT", 22, col.cursorY - 6)
         end
         b:SetText(L[item.text])
         b:SetScript("OnClick", item.onClick)
         if OxedHub.UI and OxedHub.UI.ApplyRedButtonStyle then OxedHub.UI:ApplyRedButtonStyle(b) end
         prev = b
     end
-    w.cursorY = w.cursorY - 34
+    col.cursorY = col.cursorY - 34
+end
+
+local function NewColumn(w, page, x, y)
+    local col = CreateFrame("Frame", nil, page)
+    col:SetPoint("TOPLEFT", page, "TOPLEFT", x, y)
+    col:SetSize(COL_W, 10)
+    col.cursorY = 0
+    col.checks = w.checks
+    for _, name in ipairs(BUILDERS) do col[name] = w[name] end
+    col.Heading = Heading
+    -- AddModuleLinks closes "its window" and opens the other module's in its
+    -- place: that is the whole window, not the column.
+    col.Hide = function() w:Hide() end
+    col.GetLeft = function() return w:GetLeft() end
+    col.GetTop = function() return w:GetTop() end
+    return col
+end
+
+local function NewPage(w, tab)
+    local page = CreateFrame("Frame", nil, w)
+    page:SetPoint("TOPLEFT", w, "TOPLEFT", 0, PAGE_Y)
+    page:SetSize(WINDOW_W, 10)
+    page:Hide()
+
+    local intro = page:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    intro:SetPoint("TOPLEFT", page, "TOPLEFT", 24, 0)
+    intro:SetWidth(WINDOW_W - 48)
+    intro:SetJustifyH("LEFT")
+    intro:SetTextColor(0.85, 0.85, 0.85)
+    intro:SetText(L[tab.intro])
+    page.top = -(intro:GetStringHeight() + 4)
+
+    page.left = NewColumn(w, page, 0, page.top)
+    page.right = NewColumn(w, page, COL_W + 10, page.top)
+
+    -- A faint line between the two columns.
+    page.divider = page:CreateTexture(nil, "ARTWORK")
+    page.divider:SetColorTexture(0.85, 0.68, 0.32, 0.18)
+    page.divider:SetWidth(1)
+    page.divider:SetPoint("TOPLEFT", page, "TOPLEFT", COL_W + 5, page.top - 14)
+    return page
+end
+
+-- Once both columns are filled: how tall the page is.
+local function FinishPage(page)
+    local used = math.max(-page.left.cursorY, -page.right.cursorY)
+    page.divider:SetHeight(math.max(1, used - 14))
+    page.height = -page.top + used
+end
+
+local function NewTab(parent)
+    for _, template in ipairs(TAB_TEMPLATES) do
+        local ok, button = pcall(CreateFrame, "Button", nil, parent, template)
+        if ok and button then return button, true end
+    end
+    return CreateFrame("Button", nil, parent, "UIPanelButtonTemplate"), false
 end
 
 local function UpdateStatus()
@@ -730,75 +825,154 @@ local function UpdateStatus()
     else
         w.secretStatus:SetText("|cff9d9d9d" .. L["Secrets is switched off."] .. "|r")
     end
+    if running then
+        w.offNote:Hide()
+    else
+        w.offNote:Show()
+    end
 end
 
-local function ShowOptions()
+local function ShowTab(w, key)
+    w.current = key
+    local base = w.strip:GetFrameLevel() + 5
+    for _, tab in ipairs(w.tabs) do
+        local on = tab.key == key
+        tab.page:SetShown(on)
+        local b = tab.button
+        if b.isTab then
+            if on then
+                if PanelTemplates_SelectTab then pcall(PanelTemplates_SelectTab, b) end
+                b:SetFrameLevel(base + 5)
+            else
+                if PanelTemplates_DeselectTab then pcall(PanelTemplates_DeselectTab, b) end
+                b:SetFrameLevel(base)
+            end
+        else
+            b:SetNormalFontObject(on and "GameFontNormal" or "GameFontDisableSmall")
+        end
+        if on then
+            w:SetHeight(math.max(260, -PAGE_Y + (tab.page.height or 200) + 40))
+        end
+    end
+end
+
+local function BuildGeneral(w, page)
+    local left, right = page.left, page.right
+    local function Changed() Apply() ApplyIcon() UpdateStatus() end
+
+    left:Heading("Handy Lockpick")
+    w.lockStatus = StatusLine(left)
+    left:AddCheckbox(settings, "lockpick", "Right-click a locked lockbox in your bags to pick it",
+        "Casts Pick Lock (or Skeleton Pinkie) on it for you. Out of combat only.", Changed)
+    left:AddCheckbox(settings, "lockpickHint", "Show \"Right-click to pick the lock\" in its tooltip")
+    left:AddCheckbox(settings, "lockpickHighlight", "Light up the lockbox under the mouse")
+    left:AddSoundPicker(settings, "lockpickSound", "Sound when the lock is picked", "None")
+    left:AddNote("A lockbox your skill is too low for is left alone. Nothing happens at a bank, mailbox, merchant or trade window, where right-click does something else there.")
+
+    left:Heading("Screen clutter")
+    left:AddCheckbox(settings, "hideTalkingHead", "Hide the talking head",
+        "The box with an NPC's face and voice line closes as it opens, voice and all.", Changed)
+    left:AddCheckbox(settings, "hideZoneText", "Hide the zone name in the middle of the screen", nil, Changed)
+    left:AddCheckbox(settings, "hideEventToasts", "Hide event toasts",
+        "Level up, renown, new area and the other banners at the top of the screen.", Changed)
+    left:AddCheckbox(settings, "toastClickThrough", "Toasts that show let clicks through",
+        "You can click the world behind a toast instead of the toast.", Changed)
+
+    right:Heading("Map Player Ping")
+    right:AddCheckbox(settings, "mapPing", "Ping your arrow when the world map opens",
+        "A ring pulses round your arrow so you find it at once.", Changed)
+    right:AddCheckbox(settings, "mapPingAlt", "Ping it again when Alt is pressed with the map open")
+
+    right:Heading("Waypoints")
+    right:AddCheckbox(settings, "wayCommand", "/way x y sets a map pin from chat",
+        "/way 45.2 63.8, /way #2339 45 63 a name, /way clear. Left to TomTom or another addon when one already has /way; /oxway always works.", Changed)
+    right:AddCheckbox(settings, "waypointTimer", "Countdown under the waypoint of a timed event",
+        "When the tracked map pin is an event with a time left, it counts down under the distance.", Changed)
+
+    right:AddModuleLinks("Related modules", { "questitemalert" })
+    right:AddNote("Quest Item Alert names the quest an item starts before you delete it.")
+end
+
+local function BuildSecrets(w, page)
+    local left, right = page.left, page.right
+    local function Changed() Apply() ApplyIcon() UpdateStatus() end
+
+    left:Heading("Secrets")
+    w.secretStatus = StatusLine(left)
+    left:AddCheckbox(settings, "secrets", "Checklist of secret mounts, pets, toys and puzzles",
+        "Steps tick off by themselves as you do them. Click a step for a map pin.", Changed)
+    left:AddCheckbox(settings, "secretsAlerts", "Say in chat when a step is done or a secret collected")
+    left:AddSoundPicker(settings, "secretsSound", "Sound when a secret is collected", "None")
+
+    right:Heading("The list")
+    right:AddCheckbox(settings, "secretsStartMissing", "Open the list showing only what is missing")
+    right:AddCheckbox(settings, "secretsMinimap", "Minimap button for the list", nil, Changed)
+    Buttons(right, {
+        { text = "Open Secrets", onClick = function()
+            if OxedHub.QoLSecrets then OxedHub.QoLSecrets:Toggle() end
+        end },
+    })
+    right:AddNote("/oxsecrets opens the list too.")
+end
+
+local function ShowOptions(tabKey)
     local API = OxedHub.ModuleAPI
     if not API or not settings then return end
     if not optionsWindow then
-        local w = API:CreateOptionsWindow("Quality of Life", 460, 700)
+        local w = API:CreateOptionsWindow("Quality of Life", WINDOW_W, 500)
         optionsWindow = w
-        local function Changed() Apply() ApplyIcon() UpdateStatus() end
 
-        w:AddNote("Small helpers, each with its own switch. Switch the module on with Enabled on its card; the parts below can then be turned on and off one by one.")
-        Buttons(w, {
-            { text = "Automation...", width = 200, onClick = function()
-                if OxedHub.QoLAuto then OxedHub.QoLAuto:ShowOptions(settings) end
-            end },
-        })
-        w:AddNote("Cinematics, red error messages, opening boxes, the combat log and your keystone.")
+        -- Tabs, one row, each as wide as its name.
+        local strip = CreateFrame("Frame", nil, w)
+        strip:SetPoint("TOPLEFT", w, "TOPLEFT", 16, -34)
+        strip:SetPoint("TOPRIGHT", w, "TOPRIGHT", -16, -34)
+        strip:SetHeight(32)
+        w.strip = strip
+        if API.AddTabLine then API:AddTabLine(w, strip, 0, 0) end
+        w.tabs = {}
+        local previous
+        for _, tab in ipairs(TABS) do
+            local button, isTab = NewTab(strip)
+            button:SetText(L[tab.name])
+            if isTab and PanelTemplates_TabResize then
+                pcall(PanelTemplates_TabResize, button, 14, nil, 90)
+            else
+                button:SetSize(120, 24)
+            end
+            if previous then
+                button:SetPoint("LEFT", previous, "RIGHT", 2, 0)
+            else
+                button:SetPoint("BOTTOMLEFT", strip, "BOTTOMLEFT", 0, 0)
+            end
+            previous = button
+            button.isTab = isTab
+            local key = tab.key
+            button:SetScript("OnClick", function() ShowTab(w, key) end)
+            w.tabs[#w.tabs + 1] = { key = key, button = button, page = NewPage(w, tab) }
+        end
 
-        Heading(w, "Handy Lockpick")
-        w.lockStatus = StatusLine(w)
-        w:AddCheckbox(settings, "lockpick", "Right-click a locked lockbox in your bags to pick it",
-            "Casts Pick Lock (or Skeleton Pinkie) on it for you. Out of combat only.", Changed)
-        w:AddCheckbox(settings, "lockpickHint", "Show \"Right-click to pick the lock\" in its tooltip")
-        w:AddCheckbox(settings, "lockpickHighlight", "Light up the lockbox under the mouse")
-        w:AddSoundPicker(settings, "lockpickSound", "Sound when the lock is picked", "None")
-        w:AddNote("A lockbox your skill is too low for is left alone. Nothing happens at a bank, mailbox, merchant or trade window, where right-click does something else there.")
+        for _, tab in ipairs(w.tabs) do
+            if tab.key == "general" then
+                BuildGeneral(w, tab.page)
+            elseif tab.key == "automation" then
+                if OxedHub.QoLAuto then OxedHub.QoLAuto:Build(tab.page.left, tab.page.right, settings) end
+            elseif tab.key == "social" then
+                if OxedHub.QoLSocial then OxedHub.QoLSocial:Build(tab.page.left, tab.page.right, settings) end
+            elseif tab.key == "secrets" then
+                BuildSecrets(w, tab.page)
+            end
+            FinishPage(tab.page)
+        end
 
-        Heading(w, "Map Player Ping")
-        w:AddCheckbox(settings, "mapPing", "Ping your arrow when the world map opens",
-            "A ring pulses round your arrow so you find it at once.", Changed)
-        w:AddCheckbox(settings, "mapPingAlt", "Ping it again when Alt is pressed with the map open")
+        -- Said at the bottom while the module is off: nothing above works yet.
+        w.offNote = w:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        w.offNote:SetPoint("BOTTOMLEFT", w, "BOTTOMLEFT", 24, 14)
+        w.offNote:SetTextColor(1, 0.45, 0.3)
+        w.offNote:SetText(L["Switch the module on (Enabled on its card) to use these."])
 
-        Heading(w, "Waypoints")
-        w:AddCheckbox(settings, "wayCommand", "/way x y sets a map pin from chat",
-            "/way 45.2 63.8, /way #2339 45 63 a name, /way clear. Left to TomTom or another addon when one already has /way; /oxway always works.", Changed)
-        w:AddCheckbox(settings, "waypointTimer", "Countdown under the waypoint of a timed event",
-            "When the tracked map pin is an event with a time left, it counts down under the distance.", Changed)
-
-        Heading(w, "Screen clutter")
-        w:AddCheckbox(settings, "hideTalkingHead", "Hide the talking head",
-            "The box with an NPC's face and voice line closes as it opens, voice and all.", Changed)
-        w:AddCheckbox(settings, "hideZoneText", "Hide the zone name in the middle of the screen", nil, Changed)
-        w:AddCheckbox(settings, "hideEventToasts", "Hide event toasts",
-            "Level up, renown, new area and the other banners at the top of the screen.", Changed)
-        w:AddCheckbox(settings, "toastClickThrough", "Toasts that show let clicks through",
-            "You can click the world behind a toast instead of the toast.", Changed)
-
-        Heading(w, "Secrets")
-        w.secretStatus = StatusLine(w)
-        w:AddCheckbox(settings, "secrets", "Checklist of secret mounts, pets, toys and puzzles",
-            "Steps tick off by themselves as you do them. Click a step for a map pin.", Changed)
-        w:AddCheckbox(settings, "secretsAlerts", "Say in chat when a step is done or a secret collected")
-        w:AddSoundPicker(settings, "secretsSound", "Sound when a secret is collected", "None")
-        w:AddCheckbox(settings, "secretsStartMissing", "Open the list showing only what is missing")
-        w:AddCheckbox(settings, "secretsMinimap", "Minimap button for the list", nil, Changed)
-        Buttons(w, {
-            { text = "Open Secrets", onClick = function()
-                if OxedHub.QoLSecrets then OxedHub.QoLSecrets:Toggle() end
-            end },
-        })
-        w:AddNote("/oxsecrets opens the list too.")
-
-        if w.AddModuleLinks then w:AddModuleLinks("Related modules", { "questitemalert" }) end
-        w:AddNote("Quest Item Alert names the quest an item starts before you delete it.")
-
-        -- Exactly as tall as what went in it, whichever language that was in.
-        w:SetHeight(math.max(200, 16 - w.cursorY))
         w:HookScript("OnShow", UpdateStatus)
     end
+    ShowTab(optionsWindow, tabKey or optionsWindow.current or "general")
     UpdateStatus()
     optionsWindow:Show()
 end
@@ -833,15 +1007,16 @@ loginFrame:SetScript("OnEvent", function(self)
     OxedHub.ModuleAPI:Register({
         id       = "qualityoflife",
         name     = "Quality of Life",
-        version  = "1.6.0",
+        version  = "1.7.0",
         added    = 20261128,
-        updated  = 20261130,
+        updated  = 20261205,    -- Social Guard
         author   = "Oxed",
         category = "items",
         keywords = { "quality of life", "qol", "map", "ping", "arrow", "way", "waypoint", "timer", "coordinates", "talking head", "zone text", "toast", "lockpick", "pick lock", "lockbox", "rogue", "mechagnome",
                      "secrets", "secret", "checklist", "hidden mount", "puzzle",
-                     "cinematic", "skip", "error", "not enough rage", "open", "container", "unwrap", "combat log", "keystone", "font" },
-        desc     = "Lockpicking, map ping, secrets, cinematic skip, box opening, combat log and keystone.",
+                     "cinematic", "skip", "error", "not enough rage", "open", "container", "unwrap", "combat log", "keystone", "font",
+                     "social guard", "duel", "decline", "invite", "accept", "summon", "resurrect", "res", "stranger" },
+        desc     = "Lockpicking, map ping, secrets, cinematic skip, box opening, keystone and Social Guard.",
         icon     = "Interface\\Icons\\INV_Misc_Lockbox_1",
         defaults = DEFAULTS,
         OnOptionsShow = function() ShowOptions() end,

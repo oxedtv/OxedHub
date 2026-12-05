@@ -1488,12 +1488,12 @@ function UI:CreateDashboardTab()
     end)
 
     -- ───────────────────────────────────────────────────────────────
-    -- CARD 1: RELEASE NOTES (RELEASE 2.4.93)
+    -- CARD 1: RELEASE NOTES (RELEASE 2.4.94)
     -- ───────────────────────────────────────────────────────────────
     local relTitle = card1:CreateFontString(nil, "OVERLAY", "QuestFont_Shadow_Huge")
     relTitle:SetPoint("TOP", card1, "TOP", 0, -12)
     relTitle:SetTextColor(1, 0.82, 0, 1)
-    relTitle:SetText(L["RELEASE_TITLE"] or "Release 2.4.93")
+    relTitle:SetText(L["RELEASE_TITLE"] or "Release 2.4.94")
     local rName, rHeight, rFlags = relTitle:GetFont()
     if rName then relTitle:SetFont(OxedHub:GetFont(rName), rHeight * 1.1, rFlags) end
 
@@ -1575,10 +1575,10 @@ function UI:CreateDashboardTab()
     -- describing features that shipped many versions ago -- so an update
     -- looked like nothing had changed. Keep it to what is actually new.
     local relLines = {
-        L["•  Module preview: hover a card to see what the module does."],
-        L["•  OxMemes alerts now look like the game's own windows."],
-        L["•  Meme Pack: new sounds, update it on CurseForge."],
-        L["•  Dungeon Guide: every dungeon's bosses, loot and tactics, plus a Best in slot route."],
+        L["•  Mythic+ Timer: +3/+2 marks, enemy count, boss times against your best run."],
+        L["•  Social Guard: duels, invites, summons and resurrections answered for you."],
+        L["•  Quality of Life options: wider, with tabs."],
+        L["•  Cursor: shake the mouse and the game's pointer grows."],
         L["•  Sounds and animations live in their own two packs."],
         L["•  Grab either pack from CurseForge:"],
     }

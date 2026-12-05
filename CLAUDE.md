@@ -166,6 +166,8 @@ from a sweep out of combat. An **unnamed** window needs
 A new-look (portrait) window also gets the OxedHub logo on its top bar,
 always just left of the gear at TOPRIGHT: keep that 50px free, and call
 `OxedHub:Sign(f)` when the window is built so the logo shows at once.
+An options window (title bar and close X) gets a small logo inside, just
+under the X: keep the right-most 40px of its first rows free.
 
 ### Never put a table in a module's DEFAULTS
 

@@ -9,7 +9,11 @@
 --   steering  while the right button is held the game hides the pointer;
 --             its arrow is drawn where the pointer froze, so you never lose it
 --   ripple    a ring spreads out from every click
---   shake     wiggle the mouse fast and the halo flares up for a moment
+--   shake     wiggle the mouse fast and the halo flares up for a moment;
+--             the game's own pointer grows too, then shrinks back to the
+--             player's size. It can also flare when a fight starts.
+--   find you  in combat, the game's own self highlight on your character
+--             (circle, outline, icon); your own setting comes back after
 --
 -- The glow can sit on the pointer's tip or around the hand, with a fine
 -- offset on top. The game draws its pointer over every frame, so all of this
@@ -73,6 +77,18 @@ local DEFAULTS = {
     lookDelta    = "game",  -- game, instant, normal, late
     ripple       = true,
     shake        = true,
+    shakeSensitivity = "3", -- "1" needs a big shake .. "5" a small one
+    shakeGrow    = true,    -- the game's own pointer grows while you shake
+    shakeGrowTo  = "4",     -- cursorSizePreferred to grow to: "3" (96) or "4" (128)
+    shakeHold    = 1,       -- seconds it stays big after the last shake
+    shakeOnCombat = false,  -- flare and grow when a fight starts
+    selfHighlight = false,  -- the game's self highlight on you, in combat only
+    selfCircle   = true,
+    selfOutline  = true,
+    selfIcon     = false,
+    -- shakeState / selfSaved (the player's own game values while ours are
+    -- on) are tables, made only while needed, so a shared profile never
+    -- carries them.
 
     onlyCombat   = false,
     idleSwirl    = true,    -- sparks circle the pointer while it rests
@@ -601,7 +617,176 @@ local function RestoreGameValue(cvar, backupKey)
     settings[backupKey] = nil
 end
 
+-- ── Shake to find: the game's own pointer grows ─────────────────────────────
+-- While a shake lasts, cursorSizePreferred steps up one size at a time to the
+-- chosen one, then back down; the player's own value (it may be -1, Auto) is
+-- written back exactly. The real pointer is the big one: right shape, no lag.
+-- That value waits in settings.shakeState until it is back, so a /reload in
+-- the middle puts it back at the next Start. It goes back at once when the
+-- camera turns, when the pointer size is changed in Options, on Stop and at
+-- logout.
+-- A setting the game locks in combat (isSecure) is never written then: pcall
+-- would stop the error but not the blocked-action report.
+
+local Shake = {}
+local SHAKE_LEVELS = {
+    ["1"] = { flips = 6, speed = 1800 },
+    ["2"] = { flips = 5, speed = 1500 },
+    ["3"] = { flips = 4, speed = 1200 },
+    ["4"] = { flips = 4, speed = 900 },
+    ["5"] = { flips = 3, speed = 700 },
+}
+local GROW_STEP, SHRINK_STEP = 0.05, 0.07
+local grower = CreateFrame("Frame")
+local growFrom, growAt, growHold, growStepAt = 0, nil, 0, 0
+
+function Shake.Level()
+    return SHAKE_LEVELS[tostring(settings.shakeSensitivity)] or SHAKE_LEVELS["3"]
+end
+
+-- The game locks this setting while you fight.
+local function LockedNow(cvar)
+    if not (C_CVar and C_CVar.GetCVarInfo) then return false end
+    local ok, _, _, _, _, _, secure = pcall(C_CVar.GetCVarInfo, cvar)
+    return ok and secure == true and InCombatLockdown() or false
+end
+
+local function WriteCVar(cvar, value)
+    if not (SetCVar and GetCVar) or LockedNow(cvar) then return false end
+    local ok = pcall(SetCVar, cvar, value)
+    return ok and tostring(GetCVar(cvar)) == tostring(value)
+end
+
+local function SizeIndexNow()
+    local value = tonumber(GetCVar and GetCVar("cursorSizePreferred"))
+    if value and SIZE_PX[value] then return value end
+    for index = 0, 4 do
+        if SIZE_PX[index] == pointerPx then return index end
+    end
+    return 0
+end
+
+-- The player's own size back, at once.
+function Shake.Finish()
+    grower:SetScript("OnUpdate", nil)
+    growAt = nil
+    local state = settings and settings.shakeState
+    if type(state) == "table" then
+        if state.size == nil or WriteCVar("cursorSizePreferred", state.size) then
+            settings.shakeState = nil
+        end
+    end
+end
+
+local function GrowUpdate()
+    local now = GetTime()
+    if (IsMouselooking and IsMouselooking()) or not growAt then Shake.Finish() return end
+    if now < growStepAt then return end
+    if now < growHold then
+        local target = tonumber(settings.shakeGrowTo) or 4
+        if growAt < target then
+            growAt = growAt + 1
+            if not WriteCVar("cursorSizePreferred", growAt) then Shake.Finish() return end
+        end
+        growStepAt = now + GROW_STEP
+    elseif growAt - 1 > growFrom then
+        growAt = growAt - 1
+        WriteCVar("cursorSizePreferred", growAt)
+        growStepAt = now + SHRINK_STEP
+    else
+        Shake.Finish()
+    end
+end
+
+function Shake.Grow(now)
+    if not (settings and settings.shakeGrow) then return end
+    if IsMouselooking and IsMouselooking() then return end
+    local hold = tonumber(settings.shakeHold) or 1
+    if growAt then
+        growHold = now + hold     -- still shaking: stay big
+        return
+    end
+    local current = GetCVar and GetCVar("cursorSizePreferred")
+    if current == nil or LockedNow("cursorSizePreferred") then return end
+    local from = SizeIndexNow()
+    if from >= (tonumber(settings.shakeGrowTo) or 4) then return end
+    settings.shakeState = { size = tostring(current) }
+    growFrom, growAt, growHold, growStepAt = from, from, now + hold, 0
+    grower:SetScript("OnUpdate", GrowUpdate)
+end
+
+-- ── Find yourself: the game's self highlight in combat ──────────────────────
+-- Newer clients have a setting per part (findYourselfModeCircle / Outline /
+-- Icon), older ones one findYourselfMode (0 circle, 1 circle and outline,
+-- 2 outline). The player's own values wait in settings.selfSaved while ours
+-- are on, and come back when the fight ends, on Stop and at logout.
+
+local FindSelf = {}
+local FIND_ANY, FIND_OLD = "findYourselfAnywhere", "findYourselfMode"
+local FIND_PARTS = {
+    { key = "selfCircle",  cvar = "findYourselfModeCircle" },
+    { key = "selfOutline", cvar = "findYourselfModeOutline" },
+    { key = "selfIcon",    cvar = "findYourselfModeIcon" },
+}
+
+local function HasCVar(name)
+    return GetCVar and GetCVar(name) ~= nil
+end
+
+function FindSelf.Supported()
+    return HasCVar(FIND_ANY) and (HasCVar(FIND_PARTS[1].cvar) or HasCVar(FIND_OLD))
+end
+
+function FindSelf.Restore()
+    local saved = settings and settings.selfSaved
+    if type(saved) ~= "table" then return end
+    local left = false
+    for name, value in pairs(saved) do
+        if tostring(GetCVar(name)) == value or WriteCVar(name, value) then
+            saved[name] = nil
+        else
+            left = true      -- locked just now; tried again later
+        end
+    end
+    if not left then settings.selfSaved = nil end
+end
+
+function FindSelf.Apply(fighting)
+    if not (settings and settings.selfHighlight and fighting and settings.enabled ~= false and FindSelf.Supported()) then
+        FindSelf.Restore()
+        return
+    end
+    local modern = HasCVar(FIND_PARTS[1].cvar)
+    local want = { [FIND_ANY] = "1" }
+    local any = false
+    if modern then
+        for _, part in ipairs(FIND_PARTS) do
+            if HasCVar(part.cvar) then
+                want[part.cvar] = settings[part.key] and "1" or "0"
+                if settings[part.key] then any = true end
+            end
+        end
+    else
+        local circle, outline = settings.selfCircle, settings.selfOutline
+        want[FIND_OLD] = (circle and outline) and "1" or (outline and "2") or "0"
+        any = circle or outline
+    end
+    if not any then FindSelf.Restore() return end
+    if type(settings.selfSaved) ~= "table" then
+        local saved = {}
+        for name in pairs(want) do
+            local value = GetCVar(name)
+            if value ~= nil then saved[name] = tostring(value) end
+        end
+        settings.selfSaved = saved
+    end
+    for name, value in pairs(want) do
+        if tostring(GetCVar(name)) ~= value then WriteCVar(name, value) end
+    end
+end
+
 local function ApplyGamePointer()
+    Shake.Finish()     -- a size picked mid-shake is what stays
     if not settings or settings.enabled == false then return end
     local size = SIZE_CVAR[tostring(settings.pointerSize)]
     if size then
@@ -792,7 +977,7 @@ local random = math.random
 
 -- Shake detection: count how often the horizontal direction flips within a
 -- short window while the mouse is moving fast.
-local SHAKE_WINDOW, SHAKE_FLIPS, SHAKE_SPEED = 0.5, 4, 1200
+local SHAKE_WINDOW = 0.5   -- how many flips and how fast: Shake.Level()
 local lastDirection, flips, flipStart = 0, 0, 0
 local flareUntil = 0
 
@@ -1215,13 +1400,16 @@ local function OnUpdate(_, elapsed)
     if settings.shake and moved and elapsed > 0 then
         local speed = math.abs(dx) / elapsed
         local direction = dx > 0 and 1 or (dx < 0 and -1 or 0)
-        if speed > SHAKE_SPEED and direction ~= 0 and direction ~= lastDirection then
+        -- Shake holds the level and the growing: one upvalue, not three.
+        local level = Shake.Level()
+        if speed > level.speed and direction ~= 0 and direction ~= lastDirection then
             if now - flipStart > SHAKE_WINDOW then flips, flipStart = 0, now end
             flips = flips + 1
             lastDirection = direction
-            if flips >= SHAKE_FLIPS then
+            if flips >= level.flips then
                 flareUntil = now + 0.7
                 flips = 0
+                Shake.Grow(now)
             end
         end
     end
@@ -1485,6 +1673,20 @@ watcher:SetScript("OnEvent", function(_, event, cvar)
         Ripple(Anchor(cx, cy, cachedUIScale))
         return
     end
+    if event == "PLAYER_LOGOUT" then
+        Shake.Finish()
+        FindSelf.Restore()
+        return
+    end
+    if event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
+        local fighting = event == "PLAYER_REGEN_DISABLED"
+        FindSelf.Apply(fighting)
+        if fighting and settings.shake and settings.shakeOnCombat then
+            local now = GetTime()
+            flareUntil = now + 0.7
+            Shake.Grow(now)
+        end
+    end
     ApplyVisibility()
 end)
 
@@ -1499,6 +1701,9 @@ local function Start()
     watcher:RegisterEvent("PLAYER_REGEN_DISABLED")
     watcher:RegisterEvent("PLAYER_REGEN_ENABLED")
     watcher:RegisterEvent("PLAYER_ENTERING_WORLD")
+    watcher:RegisterEvent("PLAYER_LOGOUT")
+    -- Left over from a /reload in a fight: the player's own values back.
+    if not InCombatLockdown() then FindSelf.Restore() end
     -- A click anywhere, even on the game world; nothing is intercepted.
     pcall(watcher.RegisterEvent, watcher, "GLOBAL_MOUSE_DOWN")
     ApplyVisibility()
@@ -1506,6 +1711,8 @@ end
 
 local function Stop()
     watcher:UnregisterAllEvents()
+    Shake.Finish()
+    FindSelf.Restore()
     RestoreGamePointer()
     if root then
         root:SetScript("OnUpdate", nil)
@@ -1837,6 +2044,50 @@ local function BuildThemeTabs(w)
     table.insert(w.checks, holder)
 end
 
+-- Shake to find and Find yourself have a window of their own: the main one
+-- is full.
+local shakeWindow
+local function ShowShakeOptions()
+    local API = OxedHub.ModuleAPI
+    if not API or not settings then return end
+    if not shakeWindow then
+        local w = API:CreateOptionsWindow("Cursor: shake to find", 460, 520)
+        shakeWindow = w
+        local function ApplySelf() FindSelf.Apply(InCombatLockdown()) end
+
+        w:AddNote("Lost the pointer in a fight? Shake the mouse quickly left and right: the glow flares up and the game's own pointer grows for a moment.")
+        w:AddCheckbox(settings, "shake", "Shake to find it")
+        w:AddChoice(settings, "shakeSensitivity", "Sensitivity", {
+            { value = "1", text = "Lowest" },
+            { value = "2", text = "Low" },
+            { value = "3", text = "Medium" },
+            { value = "4", text = "High" },
+            { value = "5", text = "Highest" },
+        })
+        w:AddCheckbox(settings, "shakeGrow", "Make the game's pointer bigger",
+            "Your own pointer size comes back as soon as you stop.", function() if not settings.shakeGrow then Shake.Finish() end end)
+        w:AddChoice(settings, "shakeGrowTo", "Grows to", {
+            { value = "3", text = "96" },
+            { value = "4", text = "128" },
+        })
+        w:AddSlider(settings, "shakeHold", "Stays big for", 0.5, 3, 0.5, "%s: %.1f s")
+        w:AddCheckbox(settings, "shakeOnCombat", "Also when a fight starts")
+
+        w:AddNote("Find yourself")
+        w:AddCheckbox(settings, "selfHighlight", "Highlight your character in combat",
+            "The game's own self highlight, switched on for the fight. Your own setting comes back when it ends.", ApplySelf)
+        w:AddCheckbox(settings, "selfCircle", "Circle under you", nil, ApplySelf)
+        w:AddCheckbox(settings, "selfOutline", "Outline around you", nil, ApplySelf)
+        w:AddCheckbox(settings, "selfIcon", "Icon over you", nil, ApplySelf)
+        if not FindSelf.Supported() then
+            w:AddNote("This game client has no self highlight, so these do nothing here.")
+        end
+
+        w:SetHeight(math.max(200, 16 - w.cursorY))
+    end
+    shakeWindow:Show()
+end
+
 local function ShowOptions()
     local API = OxedHub.ModuleAPI
     if not API or not settings then return end
@@ -1948,6 +2199,7 @@ local function ShowOptions()
         }, ApplyGamePointer)
         right.y = right.y - 6
         Check(right, "ripple", L["Ripple on every click"])
+        Button(right, L["Shake options..."], 140, ShowShakeOptions, COLUMN_W - 140)
         Check(right, "shake", L["Shake to find it"], L["Wiggle the mouse quickly left and right and the glow flares up."])
         Check(right, "onlyCombat", L["Only in combat"], nil, ApplyVisibility)
         Check(right, "fadeIdle", L["Fade out when the mouse is still"],
@@ -2011,11 +2263,11 @@ loginFrame:SetScript("OnEvent", function(self)
     OxedHub.ModuleAPI:Register({
         id       = "cursor",
         name     = "Cursor",
-        version  = "1.2.2",
-        updated  = 20261115.3,  -- lighter while the mouse rests (30 Hz instead of 50)
+        version  = "1.3.0",
+        updated  = 20261205,    -- shake grows the game's pointer; find yourself in combat
         author   = "Oxed",
         category = "character",
-        keywords = { "cursor", "mouse", "pointer", "trail", "windows 95", "retro", "glow", "halo", "steering", "mouselook", "find", "fire", "frost", "meteor", "lightning", "void", "fel", "blood", "bubbles", "fairy" },
+        keywords = { "cursor", "mouse", "pointer", "trail", "windows 95", "retro", "glow", "halo", "steering", "mouselook", "find", "shake", "find yourself", "self highlight", "big cursor", "cursor size", "fire", "frost", "meteor", "lightning", "void", "fel", "blood", "bubbles", "fairy" },
         -- Clipped at about 100 characters on the card; detail goes in Options.
         desc     = "Fire, frost, meteor and more on your pointer: halo, trail, click ripples.",
         icon     = "Interface\\Icons\\Spell_Arcane_Arcane04",

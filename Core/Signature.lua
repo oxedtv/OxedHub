@@ -44,6 +44,18 @@ function OxedHub:Sign(frame)
         frame.oxedLogo = logo
     else
         text:SetPoint("TOPRIGHT", frame, "BOTTOMRIGHT", -8, -1)
+        -- The options windows (the game's plain frame with a title bar and a
+        -- close button): a small logo inside, just under the X. The window's
+        -- builders stop 40px short of the right edge, so it covers nothing.
+        local close = frame.CloseButton
+        if close and (frame.TitleBg or frame.TitleText) then
+            local logo = frame:CreateTexture(nil, "OVERLAY", nil, 7)
+            logo:SetSize(30, 24)   -- the logo's own shape, 512 x 414
+            logo:SetTexture("Interface\\AddOns\\OxedHub\\Media\\Textures\\logo\\OxedHubLogo")
+            logo:SetTexCoord(0, 1, 49 / 512, 463 / 512)
+            logo:SetPoint("TOP", close, "BOTTOM", -12, -4)
+            frame.oxedLogo = logo
+        end
     end
     text:SetText("OxedHub")
     text:SetTextColor(1, 0.82, 0)   -- gold, readable against the world

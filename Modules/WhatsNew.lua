@@ -70,6 +70,16 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.4.94",
+        lines = {
+            { "NEW", "Mythic+ Timer, a new module: the time left with the +3 and +2 marks, enemy forces as a percentage and a count, deaths and the time they cost, when each boss died, and how that compares with your best run of the same dungeon.", "midnight" },
+            { "NEW", "Quality of Life: Social Guard declines duels, pet battle duels and group invites from strangers, accepts invites from your guild and friends, and accepts summons and resurrections. Never in combat, and never from a caster who is dead or fighting.", "both" },
+            { "CHANGED", "Quality of Life: the options window is wider and has tabs: General, Automation, Social Guard and Secrets.", "both" },
+            { "NEW", "Cursor: shake the mouse and the game's own pointer grows for a moment, then goes back to your size. Sensitivity, how long it stays big, a flare when a fight starts, and your character highlighted in combat are in Shake options.", "both" },
+            { "CHANGED", "Options windows show a small OxedHub logo under the close button.", "both" },
+        },
+    },
+    {
         version = "2.4.93",
         lines = {
             { "NEW", "Module preview: rest the mouse on a card on the Modules page for a short demo of what the module does, how to switch it on and where its options are. It never opens in a fight.", "both" },

@@ -1,7 +1,7 @@
 -- ============================================================================
 -- Quality of Life: automation (part of the Quality of Life module)
 -- The helpers that do something for you, each its own switch, with their own
--- options window (opened from the Quality of Life options):
+-- tab in the Quality of Life options window (Auto:Build):
 --
 --   * Cinematics: skip the ones you have already seen, or all of them.
 --   * Red error messages: hide chosen kinds ("Not enough rage", "Spell is not
@@ -690,71 +690,54 @@ function Auto:Stop()
 end
 
 -- ── Options ─────────────────────────────────────────────────────────────────
+-- The Automation tab of Quality of Life's window. QualityOfLife.lua makes the
+-- window and its tabs and hands over two columns, each with the window's
+-- builders (AddCheckbox, AddChoice...) and a Heading.
 
-local optionsWindow
+function Auto:Build(left, right, config)
+    settings = settings or config
+    local function Changed() Auto:Apply() end
 
-local function Heading(w, text)
-    local fs = w:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    fs:SetPoint("TOPLEFT", w, "TOPLEFT", 20, w.cursorY - 12)
-    fs:SetText(L[text])
-    local line = w:CreateTexture(nil, "ARTWORK")
-    line:SetColorTexture(0.85, 0.68, 0.32, 0.5)
-    line:SetHeight(1)
-    line:SetPoint("TOPLEFT", fs, "BOTTOMLEFT", 0, -3)
-    line:SetPoint("RIGHT", w, "RIGHT", -20, 0)
-    w.cursorY = w.cursorY - 12 - fs:GetStringHeight() - 8
+    left:Heading("Cinematics")
+    left:AddChoice(settings, "skipCinematics", "Skip cinematics", {
+        { value = "off",  text = "Never" },
+        { value = "seen", text = "Ones already seen" },
+        { value = "all",  text = "All of them" },
+    }, Changed)
+
+    left:Heading("Red error messages")
+    left:AddCheckbox(settings, "errResource", "Hide \"Not enough rage\" and the like",
+        "Rage, energy, mana, runes, combo points and every other resource.", Changed)
+    left:AddCheckbox(settings, "errCooldown", "Hide \"Spell is not ready yet\" and the like",
+        "Cooldowns, and another action already in progress.", Changed)
+    left:AddCheckbox(settings, "errRange", "Hide \"Out of range\", facing and line of sight", nil, Changed)
+    left:AddCheckbox(settings, "errTarget", "Hide \"You have no target\" and invalid target", nil, Changed)
+
+    left:Heading("Boxes")
+    left:AddCheckbox(settings, "openBoxes", "Open bags and boxes in your bags",
+        "Anything that says \"Right Click to Open\". Not in combat, not at a vendor, bank or mailbox, and never with full bags.", Changed)
+    left:AddCheckbox(settings, "learnItems", "Button to learn mounts, pets and toys you carry",
+        "Shows when one you do not have yet is in your bags. Only items already bound to you, so nothing you mean to sell.", Changed)
+
+    right:Heading("Combat log")
+    right:AddCheckbox(settings, "combatLog", "Switch the combat log on by itself",
+        "On when you enter, off when you leave (only if this switched it on). Advanced logging is turned on too.", Changed)
+    right:AddCheckbox(settings, "logRaids", "In raids", nil, Changed)
+    right:AddCheckbox(settings, "logMythicPlus", "In Mythic+", nil, Changed)
+    right:AddCheckbox(settings, "logDelves", "In delves", nil, Changed)
+    right:AddCheckbox(settings, "logPvP", "In battlegrounds and arenas", nil, Changed)
+
+    right:Heading("Keystone")
+    right:AddCheckbox(settings, "keyInsert", "Put your key into the font when it opens",
+        "Only the key for the dungeon you are in.", Changed)
+    right:AddCheckbox(settings, "keyStartOnPull", "Start the key when a pull timer ends",
+        "With your key in the open font, the key starts as the countdown reaches zero.", Changed)
+
+    right:AddModuleLinks("Related modules", { "mythiclooter", "breslusttracker" })
+    right:AddNote("The party's keys are in Mythic Looter's Keys tab; battle-res charges and the Bloodlust lockout in BRes & Lust Tracker.")
 end
 
-function Auto:ShowOptions(config)
-    local API = OxedHub.ModuleAPI
-    if not (API and config) then return end
-    settings = settings or config
-    if not optionsWindow then
-        local w = API:CreateOptionsWindow("Quality of Life: automation", 460, 700)
-        optionsWindow = w
-        local function Changed() Auto:Apply() end
-
-        Heading(w, "Cinematics")
-        w:AddChoice(settings, "skipCinematics", "Skip cinematics", {
-            { value = "off",  text = "Never" },
-            { value = "seen", text = "Ones already seen" },
-            { value = "all",  text = "All of them" },
-        }, Changed)
-
-        Heading(w, "Red error messages")
-        w:AddCheckbox(settings, "errResource", "Hide \"Not enough rage\" and the like",
-            "Rage, energy, mana, runes, combo points and every other resource.", Changed)
-        w:AddCheckbox(settings, "errCooldown", "Hide \"Spell is not ready yet\" and the like",
-            "Cooldowns, and another action already in progress.", Changed)
-        w:AddCheckbox(settings, "errRange", "Hide \"Out of range\", facing and line of sight", nil, Changed)
-        w:AddCheckbox(settings, "errTarget", "Hide \"You have no target\" and invalid target", nil, Changed)
-
-        Heading(w, "Boxes")
-        w:AddCheckbox(settings, "openBoxes", "Open bags and boxes in your bags",
-            "Anything that says \"Right Click to Open\". Not in combat, not at a vendor, bank or mailbox, and never with full bags.", Changed)
-        w:AddCheckbox(settings, "learnItems", "Button to learn mounts, pets and toys you carry",
-            "Shows when one you do not have yet is in your bags. Only items already bound to you, so nothing you mean to sell.", Changed)
-
-        Heading(w, "Combat log")
-        w:AddCheckbox(settings, "combatLog", "Switch the combat log on by itself",
-            "On when you enter, off when you leave (only if this switched it on). Advanced logging is turned on too.", Changed)
-        w:AddCheckbox(settings, "logRaids", "In raids", nil, Changed)
-        w:AddCheckbox(settings, "logMythicPlus", "In Mythic+", nil, Changed)
-        w:AddCheckbox(settings, "logDelves", "In delves", nil, Changed)
-        w:AddCheckbox(settings, "logPvP", "In battlegrounds and arenas", nil, Changed)
-
-        Heading(w, "Keystone")
-        w:AddCheckbox(settings, "keyInsert", "Put your key into the font when it opens",
-            "Only the key for the dungeon you are in.", Changed)
-        w:AddCheckbox(settings, "keyStartOnPull", "Start the key when a pull timer ends",
-            "With your key in the open font, the key starts as the countdown reaches zero.", Changed)
-
-        if w.AddModuleLinks then
-            w:AddModuleLinks("Related modules", { "mythiclooter", "breslusttracker" })
-        end
-        w:AddNote("The party's keys are in Mythic Looter's Keys tab; battle-res charges and the Bloodlust lockout in BRes & Lust Tracker.")
-
-        w:SetHeight(math.max(200, 16 - w.cursorY))
-    end
-    optionsWindow:Show()
+-- Opens Quality of Life's window on this tab.
+function Auto:ShowOptions()
+    if OxedHub.QoLShowOptions then OxedHub.QoLShowOptions("automation") end
 end
