@@ -1021,7 +1021,7 @@ local function ShowOptions()
         w:AddNote("Guild banks: counted when one of your characters opens the bank, so the figure is from the last visit. The warband bank is read wherever you are.")
         w:AddNote("A character's own bank cannot hold gold. The game keeps banked gold only in the warband and guild banks.")
         w:AddNote("/goldstock list prints it all in chat.")
-        w:AddModuleLinks("Works together with", { "goldwq" })
+        w:AddModuleLinks("Works together with", { "goldwq", "warbandgoldsync" })
     end
     optionsWindow:Show()
 end

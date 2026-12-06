@@ -57,6 +57,8 @@ local ENCHANT_SLOTS = {
     Head = true, Shoulder = true, Chest = true, Legs = true, Feet = true,
     Finger0 = true, Finger1 = true, MainHand = true,
 }
+-- Character Pane Info reads the same list, so the two never disagree.
+OxedHub.EnchantSlots = ENCHANT_SLOTS
 
 -- ── Reading one item ────────────────────────────────────────────────────────
 
@@ -174,6 +176,9 @@ local function RefreshSlots()
     for _, overlay in pairs(overlays) do overlay:Hide() end
     if not settings or settings.enabled == false or not settings.showSlots then return end
     if not (CharacterFrame and CharacterFrame:IsShown()) then return end
+    -- Character Pane Info draws every gem and enchant on the slots itself;
+    -- a second mark from this module would sit on top of it.
+    if OxedHub.CharacterPaneInfoGems then return end
 
     local gaps = Survey()
     for _, gap in ipairs(gaps) do

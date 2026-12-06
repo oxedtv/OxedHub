@@ -70,6 +70,17 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.4.95",
+        lines = {
+            { "NEW", "Talent Reminder, a new module: choose a talent loadout for each dungeon or raid and for any of its bosses. When a different one is in use, a bar says so and a click switches. A boss is recognised when you target it out of combat.", "midnight" },
+            { "NEW", "Action Tracker, a new module: a row of your last spells, with lost casts crossed out, channels cut short marked, and the idle time after each global cooldown. Size, layout, background and more can be set, and each fight can be summed up in chat.", "both" },
+            { "NEW", "Warband Gold Sync, a new module: every character keeps a set amount of gold, and opening a bank moves the rest into the warband bank or takes what is missing out of it. Any character can have its own amount; hold Shift to skip it once.", "midnight" },
+            { "NEW", "Character Pane Info, a new module: item level, enchant, gems and empty sockets on every slot of the character and inspect windows, durability on your own gear, and movement speed and Catalyst charges under the model.", "both" },
+            { "CHANGED", "Missing Gems leaves its slot marks to Character Pane Info while that shows gems and enchants. Its reminders before a run still work.", "midnight" },
+            { "CHANGED", "Mythic+ Timer has its own preview on its module card.", "midnight" },
+        },
+    },
+    {
         version = "2.4.94",
         lines = {
             { "NEW", "Mythic+ Timer, a new module: the time left with the +3 and +2 marks, enemy forces as a percentage and a count, deaths and the time they cost, when each boss died, and how that compares with your best run of the same dungeon.", "midnight" },
