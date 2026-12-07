@@ -26,4 +26,16 @@
     <Binding name="OXEDHUB_HUNTERPETS_TOGGLE" category="OXEDHUB_CATEGORY">
         if OxedHub_HunterPetsToggle then OxedHub_HunterPetsToggle() end
     </Binding>
+    <Binding name="OXEDHUB_QUESTFOCUS_NEXT" category="OXEDHUB_CATEGORY">
+        if OxedHub_QuestFocusNext then OxedHub_QuestFocusNext() end
+    </Binding>
+    <Binding name="OXEDHUB_QUESTFOCUS_PREV" category="OXEDHUB_CATEGORY">
+        if OxedHub_QuestFocusPrev then OxedHub_QuestFocusPrev() end
+    </Binding>
+    <Binding name="OXEDHUB_QUESTFOCUS_CLOSEST" category="OXEDHUB_CATEGORY">
+        if OxedHub_QuestFocusClosest then OxedHub_QuestFocusClosest() end
+    </Binding>
+    <Binding name="OXEDHUB_QUESTFOCUS_CLEAR" category="OXEDHUB_CATEGORY">
+        if OxedHub_QuestFocusClear then OxedHub_QuestFocusClear() end
+    </Binding>
 </Bindings>

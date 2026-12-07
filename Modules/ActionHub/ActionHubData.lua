@@ -583,6 +583,105 @@ function ActionHub:ShouldFadeHub(db)
     return false
 end
 
+-- ─────────────────────────────────────────────────────────────────────────
+-- Spell ranks (Forever). The spellbook lists every rank of a spell. A slot
+-- holding the highest rank follows it: when a higher rank is learned the slot
+-- moves to it. A slot the player gave a lower rank on purpose (rankLocked)
+-- keeps it and casts that rank by name, "Arcane Shot(Rank 3)".
+-- ─────────────────────────────────────────────────────────────────────────
+
+-- The name to /cast for a spell slot, with its rank when one is pinned.
+function ActionHub:SpellCastName(slot)
+    if not (slot and slot.id) then return nil end
+    local name = (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(slot.id)) or slot.label
+    if not name or name == "" then return nil end
+    if slot.rankLocked and type(slot.rankText) == "string" and slot.rankText ~= "" then
+        return name .. "(" .. slot.rankText .. ")"
+    end
+    return name
+end
+
+-- Set a slot from a picked spell list entry, remembering whether the player
+-- chose a lower rank on purpose.
+function ActionHub:ApplyPickedSpellRank(slot, item)
+    if not slot then return end
+    if item and item.rank and item.topRank and item.rank < item.topRank then
+        slot.rankLocked = true
+        slot.rankText = item.subtext
+    else
+        slot.rankLocked = nil
+        slot.rankText = nil
+    end
+end
+
+local rankUpgradePending = false
+
+function ActionHub:UpgradeSpellRanks()
+    if not (OxedHub.db and OxedHub.db.profile and OxedHub.db.profile.actionHub) then return end
+    if InCombatLockdown() then
+        rankUpgradePending = true
+        return
+    end
+    rankUpgradePending = false
+
+    local editor = OxedHub.OxedRingEditor
+    if not (editor and editor.GetPlayerSpellList) then return end
+    local list = editor:GetPlayerSpellList(true) or {}
+
+    local byID, top = {}, {}
+    for _, s in ipairs(list) do
+        byID[s.id] = s
+        if s.rank and s.name and (not top[s.name] or s.rank > top[s.name].rank) then
+            top[s.name] = s
+        end
+    end
+
+    local changed = false
+    for _, hub in ipairs(self:GetHubs()) do
+        for _, key in ipairs({ "slots", "secondarySlots" }) do
+            for _, slot in pairs(hub[key] or {}) do
+                if type(slot) == "table" and slot.type == "spell" and slot.id and not slot.rankLocked then
+                    local id = tonumber(slot.id)
+                    local cur = id and byID[id]
+                    local name = (cur and cur.name)
+                        or (id and C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id))
+                        or slot.label
+                    local best = name and top[name]
+                    -- Only a spell that really has ranks: a lone "Rank 1"
+                    -- has nothing to move up to.
+                    if best and best.rank >= 2 and best.id ~= id
+                        and (not (cur and cur.rank) or best.rank > cur.rank) then
+                        slot.id = best.id
+                        slot.icon = best.icon or slot.icon
+                        changed = true
+                    end
+                end
+            end
+        end
+    end
+
+    if changed then
+        if self.RefreshAllWidgets then self:RefreshAllWidgets() end
+        if self.tab and self.tab:IsShown() and self.RefreshTab then self:RefreshTab() end
+    end
+end
+
+-- Learning a rank fires SPELLS_CHANGED, often several times in a row: wait
+-- for the burst to settle. A change in combat waits for the end of it.
+local rankFrame = CreateFrame("Frame")
+rankFrame:RegisterEvent("SPELLS_CHANGED")
+rankFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
+local rankTimerQueued = false
+rankFrame:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_REGEN_ENABLED" and not rankUpgradePending then return end
+    if rankTimerQueued then return end
+    rankTimerQueued = true
+    C_Timer.After(1, function()
+        rankTimerQueued = false
+        local ok = pcall(ActionHub.UpgradeSpellRanks, ActionHub)
+        if not ok then rankUpgradePending = false end
+    end)
+end)
 
 -- Handed to the ActionHub files loaded after this one.
 Private.ApplyAssignmentBackdrop = ApplyAssignmentBackdrop

@@ -718,7 +718,9 @@ function OxedRingEditor:GetPlayerSpellList(forceRefresh)
                         local name = (info and info.name) or itemInfo.name
                         local icon = (info and info.iconID) or itemInfo.iconID
                         if name then
-                            table.insert(spells, { type = "spell", id = spellID, name = name, icon = icon })
+                            local rank, subtext = OxedRingEditor:GetSpellRank(spellID, itemInfo.subName)
+                            table.insert(spells, { type = "spell", id = spellID, name = name, icon = icon,
+                                rank = rank, subtext = subtext })
                         end
                     end
                 end
@@ -726,10 +728,51 @@ function OxedRingEditor:GetPlayerSpellList(forceRefresh)
         end
     end
 
-    table.sort(spells, function(a, b) return (a.name or "") < (b.name or "") end)
+    -- Forever lists every rank of a spell as its own entry. Note the highest
+    -- rank of each name, so the pickers can label them and hubs can follow it.
+    local topRank = {}
+    for _, s in ipairs(spells) do
+        if s.rank and (not topRank[s.name] or s.rank > topRank[s.name]) then
+            topRank[s.name] = s.rank
+        end
+    end
+    for _, s in ipairs(spells) do
+        s.topRank = s.rank and topRank[s.name] or nil
+    end
+
+    table.sort(spells, function(a, b)
+        if a.name ~= b.name then return (a.name or "") < (b.name or "") end
+        return (a.rank or 0) < (b.rank or 0)
+    end)
     self._spellListCache = spells
     return spells
 end
+
+-- "Rank 3" (in any language) -> 3, "Rank 3". nil for a spell without ranks.
+-- The spellbook's own subName is tried first, then the spell's subtext.
+function OxedRingEditor:GetSpellRank(spellID, subName)
+    local sub = subName
+    if (type(sub) ~= "string" or sub == "") and spellID then
+        local getter = (C_Spell and C_Spell.GetSpellSubtext) or _G.GetSpellSubtext
+        if getter then
+            local ok, s = pcall(getter, spellID)
+            if ok then sub = s end
+        end
+    end
+    if type(sub) ~= "string" then return nil end
+    if issecretvalue and issecretvalue(sub) then return nil end
+    if sub == "" then return nil end
+    local n = tonumber(sub:match("(%d+)"))
+    if not n then return nil end
+    return n, sub
+end
+
+-- A newly learned spell (or rank) shows in the pickers without a reload.
+local spellListReset = CreateFrame("Frame")
+spellListReset:RegisterEvent("SPELLS_CHANGED")
+spellListReset:SetScript("OnEvent", function()
+    OxedRingEditor._spellListCache = nil
+end)
 
 function OxedRingEditor:UpdateSidebarVisibility()
     local dialog = rightPanel

@@ -847,6 +847,7 @@ function ActionHub:RefreshPickerList()
                             s.assignmentMode = nil
                             s.requiresParty = nil
                             s.requiresTarget = nil
+                            ActionHub:ApplyPickedSpellRank(s, ActionHub.dragData.spellItem)
                         end
                         ActionHub:RefreshTab()
                         ActionHub:RefreshWidget()
@@ -1101,10 +1102,36 @@ function ActionHub:RefreshPickerList()
             iconTex:SetTexture(item.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
             iconTex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
+            -- Forever: one entry per rank. Badge the rank so they can be told
+            -- apart; the highest rank in gold, lower ones grey and dimmed.
+            local ranked = item.rank and item.topRank and item.topRank >= 2
+            local isTop = ranked and item.rank >= item.topRank
+            if ranked then
+                local badge = btn:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+                badge:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -3, 3)
+                badge:SetText(tostring(item.rank))
+                badge:SetShadowOffset(1, -1)
+                badge:SetShadowColor(0, 0, 0, 1)
+                if isTop then
+                    badge:SetTextColor(1, 0.82, 0)
+                else
+                    badge:SetTextColor(0.75, 0.75, 0.75)
+                    iconTex:SetVertexColor(0.6, 0.6, 0.6)
+                end
+            end
+
             btn:SetScript("OnEnter", function(self)
                 self:SetBackdropBorderColor(1, 0.82, 0, 0.8)
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
                 if item.id then GameTooltip:SetSpellByID(item.id) else GameTooltip:SetText(item.name) end
+                if ranked then
+                    GameTooltip:AddLine(" ")
+                    if isTop then
+                        GameTooltip:AddLine(OxedHub.T("Highest rank you know: the slot moves up by itself when you learn the next one."), 0.4, 1, 0.4, true)
+                    else
+                        GameTooltip:AddLine(string.format(OxedHub.T("Rank %d of %d: the slot keeps this rank."), item.rank, item.topRank), 1, 0.6, 0.2, true)
+                    end
+                end
                 GameTooltip:Show()
             end)
             btn:SetScript("OnLeave", function(self)
@@ -1122,6 +1149,7 @@ function ActionHub:RefreshPickerList()
                     slots[dialog.slotIndex].assignmentMode = nil
                     slots[dialog.slotIndex].requiresParty = nil
                     slots[dialog.slotIndex].requiresTarget = nil
+                    ActionHub:ApplyPickedSpellRank(slots[dialog.slotIndex], item)
                 end
                 ActionHub:RefreshTab()
                 ActionHub:RefreshPickerList()
@@ -1130,7 +1158,7 @@ function ActionHub:RefreshPickerList()
 
             btn:RegisterForDrag("LeftButton")
             btn:SetScript("OnDragStart", function(self)
-                ActionHub.dragData = { type = "spell", id = item.id, label = item.name, icon = item.icon }
+                ActionHub.dragData = { type = "spell", id = item.id, label = item.name, icon = item.icon, spellItem = item }
                 if not ActionHub.dragIcon then
                     local f = CreateFrame("Frame", nil, UIParent)
                     f:SetSize(32, 32)
@@ -1176,6 +1204,7 @@ function ActionHub:RefreshPickerList()
                             s.assignmentMode = nil
                             s.requiresParty = nil
                             s.requiresTarget = nil
+                            ActionHub:ApplyPickedSpellRank(s, ActionHub.dragData.spellItem)
                         end
                         ActionHub:RefreshTab()
                         ActionHub:RefreshWidget()

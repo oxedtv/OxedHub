@@ -70,6 +70,16 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.4.96",
+        lines = {
+            { "CHANGED", "ActionHub: the spell picker shows each spell's rank on its icon, the highest in gold. A slot holding your highest rank moves up by itself when you learn the next one; a lower rank you pick on purpose is kept and cast as that rank.", "forever" },
+            { "NEW", "Merchant Price Fix, a new module: at a vendor only the currencies you are short of turn red, instead of every price of the item, and hovering an item lists each price beside what you have.", "both" },
+            { "NEW", "Title Manager, a new module: a search box above the titles list in the character window, and a button that sorts it A to Z or newest first.", "midnight" },
+            { "NEW", "Quest Focus Hotkeys, a new module: keys that move the focused quest to the next or previous one in your tracker, to the closest one, or clear it. Bind them under Oxed Hub in Key Bindings.", "midnight" },
+            { "CHANGED", "Item Tooltips: more ID numbers, in two columns in its options: bonus IDs, item set and equipment set, talent node and entry in the talents window, quest IDs in the quest log, and toy IDs in the toy box.", "both" },
+        },
+    },
+    {
         version = "2.4.95",
         lines = {
             { "NEW", "Talent Reminder, a new module: choose a talent loadout for each dungeon or raid and for any of its bosses. When a different one is in use, a bar says so and a click switches. A boss is recognised when you target it out of combat.", "midnight" },

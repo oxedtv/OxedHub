@@ -175,6 +175,7 @@ local MAINLINE_ONLY = {
     trashtimers = true, goldwq = true, wqachievements = true, preyhunt = true,
     currencytransfer = true, pvpprogress = true, missinggems = true,
     contextlinks = true, instancedifficulty = true, mythictimer = true,
+    titlemanager = true, questfocus = true,
 }
 
 -- The other way round: built for WoW Forever (its group finder, hunter pet

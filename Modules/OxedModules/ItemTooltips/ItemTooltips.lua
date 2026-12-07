@@ -423,6 +423,29 @@ local function ItemDetails(tooltip, itemId, link, info)
     end
 end
 
+-- The bonus IDs from an item link, joined with commas, or nil. The link reads
+-- item:id:enchant:gem1:gem2:gem3:gem4:suffix:unique:level:spec:mods:context:
+-- count:bonus1:bonus2..., and empty fields are kept, so split on every colon.
+local function BonusIds(link)
+    local body = link:match("|Hitem:([^|]+)|h") or link:match("item:([%-%d:]+)")
+    if not body then return nil end
+    local fields, start = {}, 1
+    while true do
+        local stop = body:find(":", start, true)
+        fields[#fields + 1] = body:sub(start, (stop or 0) - 1)
+        if not stop then break end
+        start = stop + 1
+    end
+    local count = tonumber(fields[13])
+    if not count or count <= 0 then return nil end
+    local out = {}
+    for i = 14, 13 + count do
+        local id = tonumber(fields[i])
+        if id then out[#out + 1] = tostring(id) end
+    end
+    return #out > 0 and table_concat(out, ", ") or nil
+end
+
 local function ItemIds(tooltip, itemId, link, info)
     if settings.showItemId then AddId(tooltip, L["Item ID"], itemId) end
     if settings.showMountId and C_MountJournal and C_MountJournal.GetMountFromItem then
@@ -449,6 +472,11 @@ local function ItemIds(tooltip, itemId, link, info)
                 if gem and gem > 0 then AddId(tooltip, L["Gem "] .. i .. " ID", gem) end
             end
         end
+    end
+    if settings.showBonusIds then
+        if type(info.setId) == "number" and info.setId > 0 then AddId(tooltip, L["Item set ID"], info.setId) end
+        local bonuses = link and BonusIds(link)
+        if bonuses then AddId(tooltip, L["Bonus IDs"], bonuses) end
     end
     if settings.showIconId and info.texture then AddId(tooltip, L["Icon ID"], info.texture) end
 end
@@ -713,11 +741,11 @@ local function ProcessItem(tooltip, data)
 
     -- A keystone link is not an item link: the item's own facts come by id.
     local query = (link and link:find("|Hitem:")) and link or itemId
-    local _, _, quality, _, _, itemType, subType, maxStack, equipLoc, texture, sellPrice, _, _, _, expansion =
+    local _, _, quality, _, _, itemType, subType, maxStack, equipLoc, texture, sellPrice, _, _, _, expansion, setId =
         C_Item.GetItemInfo(query)
     local info = {
         itemType = itemType, subType = subType, maxStack = maxStack, equipLoc = equipLoc,
-        texture = texture, sellPrice = sellPrice, expansion = expansion,
+        texture = texture, sellPrice = sellPrice, expansion = expansion, setId = setId,
     }
 
     ColourBorder(tooltip, quality)
@@ -735,6 +763,22 @@ end
 
 -- ── Spells and auras ────────────────────────────────────────────────────────
 
+-- A talent button in the talents window knows its node and entry; the
+-- tooltip is only the spell, so ask the button that owns it.
+local function TalentIds(tooltip)
+    local owner = tooltip.GetOwner and tooltip:GetOwner()
+    if type(owner) ~= "table" or type(owner.GetNodeID) ~= "function" then return end
+    local okNode, node = pcall(owner.GetNodeID, owner)
+    node = okNode and Clean(node)
+    if type(node) ~= "number" then return end
+    local entry
+    if type(owner.GetEntryID) == "function" then
+        local okEntry, value = pcall(owner.GetEntryID, owner)
+        entry = okEntry and Clean(value)
+    end
+    AddId(tooltip, L["Talent node ID"], node, type(entry) == "number" and ("entry " .. entry) or nil)
+end
+
 local function ProcessSpell(tooltip, data)
     if not Active() then return end
     local spellId = data and Clean(data.id)
@@ -745,6 +789,7 @@ local function ProcessSpell(tooltip, data)
             local mountId = C_MountJournal.GetMountFromSpell(spellId)
             if mountId then AddId(tooltip, L["Mount ID"], mountId) end
         end
+        if settings.showTalentIds then TalentIds(tooltip) end
     end
 end
 
@@ -951,9 +996,26 @@ local function InstallHooks()
         { T.Currency, SimpleId(L["Currency ID"], "showCurrencyId") },
         { T.Quest, SimpleId(L["Quest ID"], "showQuestId") },
         { T.Achievement, SimpleId(L["Achievement ID"], "showAchievementId") },
+        -- The toy box shows a toy by its item ID.
+        { T.Toy, SimpleId(L["Toy ID"], "showToyId") },
+        { T.EquipmentSet, SimpleId(L["Equipment set ID"], "showBonusIds") },
     }
     for _, h in ipairs(hooks) do
         if h[1] then TooltipDataProcessor.AddTooltipPostCall(h[1], Safe(h[2])) end
+    end
+
+    -- A quest in the quest log: the game's own tooltip there is not quest
+    -- data, so add the ID once its hover handler has drawn it.
+    if QuestMapLogTitleButton_OnEnter then
+        hooksecurefunc("QuestMapLogTitleButton_OnEnter", function(button)
+            if not (Active() and settings.showIds and settings.showQuestId and CheckModifier(settings.mod_ids)) then return end
+            local questId = button and Clean(button.questID)
+            if type(questId) ~= "number" or not GameTooltip:IsShown() or GameTooltip:GetOwner() ~= button then return end
+            pcall(function()
+                AddId(GameTooltip, L["Quest ID"], questId)
+                GameTooltip:Show()
+            end)
+        end)
     end
 
     -- Ctrl+Shift-click an item: its ID in chat. Plain Shift-click is left to
@@ -1108,23 +1170,35 @@ local function ButtonGrid(w, items)
     w.cursorY = w.cursorY - 34
 end
 
+-- Two tick boxes side by side, so the long list of IDs fits the window.
+local function CheckPair(w, a, b)
+    local column = math_floor((w:GetWidth() - 32) / 2)
+    local first = w:AddCheckbox(settings, a[1], a[2], a[3])
+    if first.text then first.text:SetWidth(column - 30); first.text:SetWordWrap(false) end
+    if not b then return end
+    local y = w.cursorY + 28
+    local second = w:AddCheckbox(settings, b[1], b[2], b[3])
+    second:ClearAllPoints()
+    second:SetPoint("TOPLEFT", w, "TOPLEFT", 16 + column, y)
+    if second.text then second.text:SetWidth(column - 30); second.text:SetWordWrap(false) end
+    w.cursorY = y - 28
+end
+
 local function BuildIdsWindow(API)
-    local w = API:CreateOptionsWindow("Item Tooltips: ID Numbers", 440, 600)
+    local w = API:CreateOptionsWindow("Item Tooltips: ID Numbers", 500, 600)
     Heading(w, L["Which IDs"])
-    w:AddCheckbox(settings, "showItemId", "Item ID")
-    w:AddCheckbox(settings, "showSpellId", "Spell ID")
-    w:AddCheckbox(settings, "showAuraSpellId", "Spell ID on buffs and debuffs")
-    w:AddCheckbox(settings, "showUnitId", "NPC ID")
-    w:AddCheckbox(settings, "showCurrencyId", "Currency ID")
-    w:AddCheckbox(settings, "showQuestId", "Quest ID")
-    w:AddCheckbox(settings, "showAchievementId", "Achievement ID and category")
-    w:AddCheckbox(settings, "showMountId", "Mount ID", "On mount items and mount spells.")
-    w:AddCheckbox(settings, "showToyId", "Toy ID")
-    w:AddCheckbox(settings, "showPetId", "Battle pet species ID", "On pet cage and companion items.")
-    w:AddCheckbox(settings, "showTransmogId", "Appearance and source ID")
-    w:AddCheckbox(settings, "showEnchantId", "Enchant ID")
-    w:AddCheckbox(settings, "showGemIds", "Socketed gem IDs")
-    w:AddCheckbox(settings, "showIconId", "Icon (file) ID")
+    CheckPair(w, { "showItemId", "Item ID" }, { "showSpellId", "Spell ID" })
+    CheckPair(w, { "showAuraSpellId", "Spell ID on buffs and debuffs" }, { "showUnitId", "NPC ID" })
+    CheckPair(w, { "showCurrencyId", "Currency ID" },
+        { "showQuestId", "Quest ID", "On quest links and in the quest log." })
+    CheckPair(w, { "showAchievementId", "Achievement ID and category" },
+        { "showMountId", "Mount ID", "On mount items and mount spells." })
+    CheckPair(w, { "showToyId", "Toy ID", "On toy items and in the toy box." },
+        { "showPetId", "Battle pet species ID", "On pet cage and companion items." })
+    CheckPair(w, { "showTransmogId", "Appearance and source ID" }, { "showEnchantId", "Enchant ID" })
+    CheckPair(w, { "showGemIds", "Socketed gem IDs" }, { "showIconId", "Icon (file) ID" })
+    CheckPair(w, { "showBonusIds", "Bonus IDs and item set", "Bonus IDs from the item link, the item set it belongs to, and equipment set IDs." },
+        { "showTalentIds", "Talent node and entry", "In the talents window." })
     Heading(w, L["On players and NPCs"])
     w:AddCheckbox(settings, "showUnitSpec", "Spec", "Your own, or a player the game has inspected.")
     w:AddCheckbox(settings, "showUnitRealm", "Realm")
@@ -1396,8 +1470,8 @@ loginFrame:SetScript("OnEvent", function(self)
     OxedHub.ModuleAPI:Register({
         id       = "itemtooltips",
         name     = "Item Tooltips",
-        version  = "1.3.1",
-        updated  = 20261127,  -- spec, realm, mount and target on players
+        version  = "1.4.0",
+        updated  = 20261207,  -- bonus, item set, talent and quest log IDs
         author   = "Oxed",
         category = "items",
         keywords = { "tooltip", "item", "id", "aura", "spell", "inventory", "count", "alts", "expansion",

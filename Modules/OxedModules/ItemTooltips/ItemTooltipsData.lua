@@ -51,6 +51,8 @@ Data.DEFAULTS = {
     showEnchantId         = false,
     showGemIds            = false,
     showIconId            = false,
+    showBonusIds          = false,   -- bonus IDs, item set and equipment set IDs
+    showTalentIds         = false,   -- talent node and entry in the talents window
     idPrefix              = "label", -- "label" (Item ID: 123), "short" (#123), "brackets" ([Item ID: 123])
     copyOnClick           = false,   -- Ctrl+Shift-click an item prints its ID in chat
 

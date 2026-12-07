@@ -1488,12 +1488,12 @@ function UI:CreateDashboardTab()
     end)
 
     -- ───────────────────────────────────────────────────────────────
-    -- CARD 1: RELEASE NOTES (RELEASE 2.4.95)
+    -- CARD 1: RELEASE NOTES (RELEASE 2.4.96)
     -- ───────────────────────────────────────────────────────────────
     local relTitle = card1:CreateFontString(nil, "OVERLAY", "QuestFont_Shadow_Huge")
     relTitle:SetPoint("TOP", card1, "TOP", 0, -12)
     relTitle:SetTextColor(1, 0.82, 0, 1)
-    relTitle:SetText(L["RELEASE_TITLE"] or "Release 2.4.95")
+    relTitle:SetText(L["RELEASE_TITLE"] or "Release 2.4.96")
     local rName, rHeight, rFlags = relTitle:GetFont()
     if rName then relTitle:SetFont(OxedHub:GetFont(rName), rHeight * 1.1, rFlags) end
 
@@ -1575,10 +1575,10 @@ function UI:CreateDashboardTab()
     -- describing features that shipped many versions ago -- so an update
     -- looked like nothing had changed. Keep it to what is actually new.
     local relLines = {
-        L["•  Talent Reminder: the right loadout for each dungeon and boss."],
-        L["•  Action Tracker: your last spells, lost casts and idle time."],
-        L["•  Warband Gold Sync: gold to and from the warband bank by itself."],
-        L["•  Character Pane Info: item level, enchants and gems on every slot."],
+        L["•  Merchant Price Fix: only the currency you are short of turns red."],
+        L["•  Title Manager: search and sort the titles list."],
+        L["•  Quest Focus Hotkeys: keys to step through your tracked quests."],
+        L["•  Item Tooltips: more ID numbers, and ranks in ActionHub's picker."],
         L["•  Sounds and animations live in their own two packs."],
         L["•  Grab either pack from CurseForge:"],
     }

@@ -2592,7 +2592,7 @@ function ActionHub:RefreshWidgetForHub(hubIndex)
                     self:SetAttribute("macrotext1", "/use item:" .. slot.id)
                 end
             elseif slot and slot.type == "spell" then
-                local spellName = slot.label
+                local spellName = ActionHub:SpellCastName(slot) or slot.label
                 if (not spellName or spellName == "") and slot.id and C_Spell and C_Spell.GetSpellInfo then
                     local info = C_Spell.GetSpellInfo(slot.id)
                     spellName = info and info.name
@@ -2787,7 +2787,8 @@ function ActionHub:RefreshWidgetForHub(hubIndex)
                 btn.icon:SetTexture(slot.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
                 btn.icon:Show()
                 if slot.id then
-                    local spellName = (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(slot.id)) or slot.label or slot.id
+                    local spellName = ActionHub:SpellCastName(slot)
+                        or (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(slot.id)) or slot.label or slot.id
                     macroText = "/cast " .. spellName
                 end
             elseif slot.type == "macro" then
