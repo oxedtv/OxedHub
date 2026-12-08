@@ -5,7 +5,9 @@
 --   open all      one button takes the gold and the attachments of every
 --                 letter, one letter at a time, and stops when the bags fill
 --   summary       how many letters, how much gold, what expires soon
---   address book  the names you write to, with the last ones a click away
+--   address book  the names you write to, with the last ones a click away,
+--                 your alts, friends and guild, and a note per saved name;
+--                 saved names are offered beside the To box as you type
 --   copies        the same letter sent to several people in turn
 --   session       what the visit was worth, printed when the box closes
 --
@@ -39,19 +41,26 @@ local DEFAULTS = {
     attaching    = true,    -- the Attach button on the send page
     forwarding   = true,    -- the Forward button on an open letter
 
+    suggest      = true,    -- saved names offered beside the To box while typing
+    bookAlts     = true,    -- the Alts tab in the address book
+    bookFriends  = true,    -- the Friends tab
+    bookGuild    = true,    -- the Guild tab
+    bookTab      = "saved", -- the tab the book last showed
+
     -- Off by default: the explanations are long and the tooltips sat on top
     -- of the mailbox itself, over the letters the player was reaching for.
     tooltips     = false,
 
-    -- "contacts" and "recent" are tables and are built in BindSettings:
-    -- a table in DEFAULTS is copied by reference and every character would
-    -- share one address book by accident.
+    -- "contacts", "recent" and "alts" are tables and are built in
+    -- BindSettings: a table in DEFAULTS is copied by reference and the
+    -- player's edits would be written into DEFAULTS itself.
 }
 
 local settings          -- OxedHubDB.modules.mail, bound at login
 local optionsWindow
 local bar               -- our strip under the mailbox
 local bookWindow
+local suggestList       -- the names offered beside the To box
 local attachWindow
 local watcher = CreateFrame("Frame")
 
@@ -60,6 +69,8 @@ local STEP = 0.35       -- seconds between one take and the next
 local MAX_TRIES = 6     -- attempts on one letter before moving on
 local EXPIRING_DAYS = 3
 local RECENT_KEEP = 8
+local COPIES_WITHOUT_ASKING = 5   -- Copy to ticked asks first above this many
+local SUGGEST_ROWS = 6            -- names offered beside the To box at most
 
 -- ── Reading the inbox ───────────────────────────────────────────────────────
 -- ⚠ On 12.0 a sender's name and a subject can be secret values, and a string
@@ -286,12 +297,273 @@ local function Remember(name)
     while #recent > RECENT_KEEP do table.remove(recent) end
 end
 
+-- Names ticked on the Saved tab for Copy to ticked. This visit only.
+local picked = {}
+
 local function Forget(name)
     if not settings then return end
     settings.contacts[NameKey(name)] = nil
+    picked[NameKey(name)] = nil
     for index = #settings.recent, 1, -1 do
         if settings.recent[index] == name then table.remove(settings.recent, index) end
     end
+end
+
+-- ── Alts, friends and guild ─────────────────────────────────────────────────
+-- Alts are remembered as each character logs in (OxedHubDB is shared by the
+-- whole account). Friends and guild are read live when the book shows them
+-- and never stored. Only names this character can actually mail are listed:
+-- same faction, and the same or a connected realm.
+
+local function MyRealm()
+    local realm = GetNormalizedRealmName and GetNormalizedRealmName()
+    if IsSecret(realm) or type(realm) ~= "string" or realm == "" then
+        realm = (GetRealmName and GetRealmName() or ""):gsub("[%s%-]", "")
+    end
+    return realm
+end
+
+local function RealmKey(realm)
+    realm = SafeText(realm)
+    if not realm then return nil end
+    realm = realm:gsub("[%s%-]", "")
+    if realm == "" then return nil end
+    return realm
+end
+
+-- Realms this character can mail: its own and the connected ones.
+local function MailableRealms()
+    local set = { [MyRealm()] = true }
+    if GetAutoCompleteRealms then
+        local ok, list = pcall(GetAutoCompleteRealms)
+        if ok and type(list) == "table" then
+            for _, realm in ipairs(list) do
+                local key = RealmKey(realm)
+                if key then set[key] = true end
+            end
+        end
+    end
+    return set
+end
+
+-- "Name" for this realm, "Name-Realm" for another: what SendMail takes.
+local function MailName(name, realm)
+    name = SafeText(name)
+    if not name or name == "" then return nil end
+    local short, fromName = name:match("^([^%-]+)%-(.+)$")
+    if short then name, realm = short, fromName end
+    realm = RealmKey(realm) or MyRealm()
+    if realm == MyRealm() then return name end
+    return name .. "-" .. realm
+end
+
+local function RealmOf(mailName)
+    return mailName:match("%-(.+)$") or MyRealm()
+end
+
+local CLASS_FILE   -- localized class name -> "MAGE", built on first use
+local function ClassFile(localized)
+    localized = SafeText(localized)
+    if not localized then return nil end
+    if not CLASS_FILE then
+        CLASS_FILE = {}
+        for _, names in ipairs({ LOCALIZED_CLASS_NAMES_MALE or {}, LOCALIZED_CLASS_NAMES_FEMALE or {} }) do
+            for file, text in pairs(names) do CLASS_FILE[text] = file end
+        end
+    end
+    return CLASS_FILE[localized] or (RAID_CLASS_COLORS and RAID_CLASS_COLORS[localized] and localized) or nil
+end
+
+local function Coloured(name, class)
+    local colour = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+    if colour and colour.colorStr then return "|c" .. colour.colorStr .. name .. "|r" end
+    return name
+end
+
+-- The character playing now, kept for the Alts tab of every other one.
+local function RecordSelf()
+    if not (settings and type(settings.alts) == "table") then return end
+    local name = SafeText(UnitName("player"))
+    if not name then return end
+    local _, class = UnitClass("player")
+    settings.alts[name .. "-" .. MyRealm()] = {
+        class   = SafeText(class),
+        faction = SafeText(UnitFactionGroup("player")),
+        level   = SafeNumber(UnitLevel("player")),
+        seen    = time(),
+    }
+end
+
+local function AltEntries()
+    local list, realms = {}, MailableRealms()
+    local me = SafeText(UnitName("player"))
+    local myFaction = SafeText(UnitFactionGroup("player"))
+    for full, alt in pairs(settings.alts or {}) do
+        local name, realm = full:match("^([^%-]+)%-(.+)$")
+        if name and type(alt) == "table" and realms[realm]
+            and not (name == me and realm == MyRealm())
+            and (not myFaction or not alt.faction or alt.faction == myFaction) then
+            list[#list + 1] = {
+                name  = MailName(name, realm),
+                class = alt.class,
+                right = (alt.level or 0) > 0 and (L["level %d"]):format(alt.level) or nil,
+            }
+        end
+    end
+    return list
+end
+
+local function FriendEntries()
+    local list, seen, realms = {}, {}, MailableRealms()
+    local function Add(name, realm, class, online)
+        local mailName = MailName(name, realm)
+        if not mailName or seen[mailName] or not realms[RealmOf(mailName)] then return end
+        seen[mailName] = true
+        list[#list + 1] = { name = mailName, class = class, right = online and L["online"] or nil }
+    end
+
+    if C_FriendList and C_FriendList.GetNumFriends then
+        local okCount, count = pcall(C_FriendList.GetNumFriends)
+        for index = 1, (okCount and SafeNumber(count) or 0) do
+            local ok, info = pcall(C_FriendList.GetFriendInfoByIndex, index)
+            if ok and type(info) == "table" then
+                Add(info.name, nil, ClassFile(info.className), info.connected == true)
+            end
+        end
+    end
+
+    -- Battle.net friends playing this game, on this faction, right now.
+    if BNGetNumFriends and C_BattleNet and C_BattleNet.GetFriendAccountInfo then
+        local myFaction = SafeText(UnitFactionGroup("player"))
+        local okCount, count = pcall(BNGetNumFriends)
+        for index = 1, (okCount and SafeNumber(count) or 0) do
+            local ok, account = pcall(C_BattleNet.GetFriendAccountInfo, index)
+            local game = ok and type(account) == "table" and account.gameAccountInfo
+            if type(game) == "table" and game.isOnline == true
+                and game.clientProgram == BNET_CLIENT_WOW
+                and (not WOW_PROJECT_ID or game.wowProjectID == WOW_PROJECT_ID)
+                and (not myFaction or SafeText(game.factionName) == myFaction) then
+                Add(game.characterName, game.realmName, ClassFile(game.className), true)
+            end
+        end
+    end
+    return list
+end
+
+local function GuildEntries()
+    local list = {}
+    if not (IsInGuild and IsInGuild() and GetNumGuildMembers and GetGuildRosterInfo) then return list end
+    local realms = MailableRealms()
+    local me = MailName(UnitName("player"))
+    local okCount, count = pcall(GetNumGuildMembers)
+    for index = 1, (okCount and SafeNumber(count) or 0) do
+        local ok, name, rank, _, level, _, _, _, _, online, _, class = pcall(GetGuildRosterInfo, index)
+        local mailName = ok and MailName(name)
+        if mailName and mailName ~= me and realms[RealmOf(mailName)] then
+            list[#list + 1] = {
+                name  = mailName,
+                class = SafeText(class),
+                right = online == true and L["online"] or SafeText(rank),
+            }
+        end
+    end
+    return list
+end
+
+local function SavedEntries()
+    local list = {}
+    for name, contact in pairs(settings.contacts or {}) do
+        local note = type(contact) == "table" and SafeText(contact.note) or nil
+        list[#list + 1] = { name = name, note = note, right = note, saved = true }
+    end
+    return list
+end
+
+local function RecentEntries()
+    local list = {}
+    for _, name in ipairs(settings.recent or {}) do
+        local contact = settings.contacts[name]
+        local note = type(contact) == "table" and SafeText(contact.note) or nil
+        list[#list + 1] = { name = name, note = note, right = note, saved = contact ~= nil }
+    end
+    return list
+end
+
+-- The book's tabs, in order. "wanted" names the setting that shows a tab.
+local BOOK_TABS = {
+    { key = "saved",   label = "Saved",   read = SavedEntries,  sorted = true },
+    { key = "recent",  label = "Recent",  read = RecentEntries },
+    { key = "alts",    label = "Alts",    read = AltEntries,    sorted = true, wanted = "bookAlts" },
+    { key = "friends", label = "Friends", read = FriendEntries, sorted = true, wanted = "bookFriends" },
+    { key = "guild",   label = "Guild",   read = GuildEntries,  sorted = true, wanted = "bookGuild" },
+}
+
+local function TabWanted(tab)
+    return not tab.wanted or settings[tab.wanted] ~= false
+end
+
+local function EntriesFor(tabKey, filter)
+    local tab
+    for _, candidate in ipairs(BOOK_TABS) do
+        if candidate.key == tabKey and TabWanted(candidate) then tab = candidate end
+    end
+    tab = tab or BOOK_TABS[1]
+    local ok, all = pcall(tab.read)
+    if not ok or type(all) ~= "table" then all = {} end
+
+    filter = (filter or ""):lower()
+    local list = {}
+    for _, entry in ipairs(all) do
+        if filter == "" or entry.name:lower():find(filter, 1, true)
+            or (entry.note and entry.note:lower():find(filter, 1, true)) then
+            list[#list + 1] = entry
+        end
+    end
+    if tab.sorted then
+        table.sort(list, function(a, b) return a.name:lower() < b.name:lower() end)
+    end
+    return list, tab
+end
+
+-- A note on a saved name, asked in the game's own popup.
+local function AskNote(name)
+    name = NameKey(name)
+    if name == "" or not settings.contacts[name] then return end
+    if not StaticPopupDialogs.OXEDHUB_MAIL_NOTE then
+        local function Box(dialog) return dialog and (dialog.EditBox or dialog.editBox) end
+        local function Save(dialog, data)
+            local box = Box(dialog)
+            local contact = data and settings.contacts[data]
+            if not (box and type(contact) == "table") then return end
+            local text = (box:GetText() or ""):match("^%s*(.-)%s*$")
+            contact.note = text ~= "" and text or nil
+            if bookWindow and bookWindow:IsShown() then bookWindow.Refresh() end
+        end
+        StaticPopupDialogs.OXEDHUB_MAIL_NOTE = {
+            text = "|cff00ff00OxedHub|r |cff9d9d9d" .. L["Mail"] .. "|r\n\n" .. L["A note for |cffffd100%s|r:"],
+            button1 = L["Save"],
+            button2 = L["Cancel"],
+            hasEditBox = true,
+            maxLetters = 80,
+            OnShow = function(dialog, data)
+                local box = Box(dialog)
+                local contact = data and settings.contacts[data]
+                if box then box:SetText(type(contact) == "table" and contact.note or "") end
+            end,
+            OnAccept = Save,
+            EditBoxOnEnterPressed = function(box)
+                local dialog = box:GetParent()
+                Save(dialog, dialog and dialog.data)
+                dialog:Hide()
+            end,
+            EditBoxOnEscapePressed = function(box) box:GetParent():Hide() end,
+            timeout = 0,
+            whileDead = true,
+            hideOnEscape = true,
+            preferredIndex = 3,
+        }
+    end
+    StaticPopup_Show("OXEDHUB_MAIL_NOTE", name, nil, name)
 end
 
 local function SortedContacts(filter)
@@ -338,9 +610,9 @@ end
 
 -- A scroll area with the addon's own slim bar rather than the old template,
 -- whose arrow buttons hang outside the window's edge.
-local function ScrollArea(window, bottomInset)
+local function ScrollArea(window, bottomInset, topInset)
     local scroll = CreateFrame("ScrollFrame", nil, window)
-    scroll:SetPoint("TOPLEFT", window, "TOPLEFT", 14, -66)
+    scroll:SetPoint("TOPLEFT", window, "TOPLEFT", 14, -(topInset or 66))
     scroll:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -26, bottomInset)
 
     local content = CreateFrame("Frame", nil, scroll)
@@ -378,8 +650,12 @@ local function BuildBook()
 
     local ok, window = pcall(CreateFrame, "Frame", "OxedHubMailBook", UIParent, "BasicFrameTemplate")
     if not ok or not window then return nil end
-    window:SetSize(300, 420)
+    window:SetSize(330, 440)
     window:SetPoint("TOPLEFT", MailFrame or UIParent, "TOPRIGHT", 6, 0)
+    -- The template's close goes through the panel manager, blocked in combat.
+    if window.CloseButton then
+        window.CloseButton:SetScript("OnClick", function() window:Hide() end)
+    end
     window:SetFrameStrata("HIGH")
     window:SetMovable(true)
     window:EnableMouse(true)
@@ -389,63 +665,154 @@ local function BuildBook()
     if window.TitleText then window.TitleText:SetText(L["Address Book"]) end
     tinsert(UISpecialFrames, "OxedHubMailBook")
 
+    -- One button per tab, laid out by LayoutTabs (some tabs can be switched off).
+    window.tabButtons = {}
+    for _, tab in ipairs(BOOK_TABS) do
+        local button = CreateFrame("Button", nil, window, "UIPanelButtonTemplate")
+        button:SetHeight(20)
+        button:SetNormalFontObject("GameFontHighlightSmall")
+        button:SetHighlightFontObject("GameFontHighlightSmall")
+        button:SetText(L[tab.label])
+        button.tab = tab
+        button:SetScript("OnClick", function(self)
+            settings.bookTab = self.tab.key
+            if self.tab.key == "guild" and C_GuildInfo and C_GuildInfo.GuildRoster then
+                pcall(C_GuildInfo.GuildRoster)   -- the roster answers with GUILD_ROSTER_UPDATE
+            end
+            window.Refresh()
+        end)
+        window.tabButtons[#window.tabButtons + 1] = button
+    end
+
+    local function LayoutTabs()
+        local shown = {}
+        for _, button in ipairs(window.tabButtons) do
+            if TabWanted(button.tab) then shown[#shown + 1] = button else button:Hide() end
+        end
+        local width = (window:GetWidth() - 28 - 3 * (#shown - 1)) / math.max(1, #shown)
+        for index, button in ipairs(shown) do
+            button:ClearAllPoints()
+            button:SetWidth(width)
+            button:SetPoint("TOPLEFT", window, "TOPLEFT", 14 + (index - 1) * (width + 3), -28)
+            button:Show()
+        end
+    end
+
     -- ⚠ SetAutoFocus(false): a new EditBox takes the keyboard the moment it
     -- exists, and an addon that swallows every key is unusable.
     local search = CreateFrame("EditBox", nil, window, "InputBoxTemplate")
     search:SetAutoFocus(false)
-    search:SetSize(236, 20)
-    search:SetPoint("TOPLEFT", window, "TOPLEFT", 18, -32)
+    search:SetHeight(20)
+    search:SetPoint("TOPLEFT", window, "TOPLEFT", 20, -52)
+    search:SetPoint("TOPRIGHT", window, "TOPRIGHT", -16, -52)
     window.search = search
 
     local hint = window:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    hint:SetPoint("TOPLEFT", search, "BOTTOMLEFT", 0, -4)
-    hint:SetText(L["Click a name to write to it, right-click to forget it."])
+    hint:SetPoint("TOPLEFT", search, "BOTTOMLEFT", -4, -4)
+    hint:SetPoint("TOPRIGHT", search, "BOTTOMRIGHT", 0, -4)
+    hint:SetJustifyH("LEFT")
 
-    local scroll, content = ScrollArea(window, 44)
+    -- Room for the hint on two lines: the Saved tab's is long.
+    local scroll, content = ScrollArea(window, 44, 106)
 
     local rows = {}
     local function Refresh()
-        local names = SortedContacts(search:GetText())
+        LayoutTabs()
+        local entries, tab = EntriesFor(settings.bookTab, search:GetText())
+        for _, button in ipairs(window.tabButtons) do
+            if button.tab == tab then button:LockHighlight() else button:UnlockHighlight() end
+        end
+        if tab.key == "saved" then
+            hint:SetText(L["Click: write. Shift-click: a note. Right-click: forget. Tick names for Copy to ticked."])
+        else
+            hint:SetText(L["Click: write. Right-click: save to the book."])
+        end
+
         local y = 0
-        for index, name in ipairs(names) do
+        for index, entry in ipairs(entries) do
             local row = rows[index]
             if not row then
                 row = CreateFrame("Button", nil, content)
                 row:SetHeight(20)
-                row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, 0)
-                row:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, 0)
                 row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+                row.check = CreateFrame("CheckButton", nil, row, "UICheckButtonTemplate")
+                row.check:SetSize(18, 18)
+                row.check:SetPoint("LEFT", row, "LEFT", 2, 0)
+                row.check:SetScript("OnClick", function(self)
+                    picked[self:GetParent().entry.name] = self:GetChecked() and true or nil
+                end)
+                row.right = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+                row.right:SetPoint("RIGHT", row, "RIGHT", -6, 0)
+                row.right:SetJustifyH("RIGHT")
+                row.right:SetWordWrap(false)
+                row.right:SetWidth(110)
                 row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-                row.text:SetPoint("LEFT", row, "LEFT", 6, 0)
                 row.text:SetJustifyH("LEFT")
+                row.text:SetWordWrap(false)
+                row.text:SetPoint("RIGHT", row.right, "LEFT", -6, 0)
                 row:SetHighlightTexture("Interface\\Buttons\\UI-Listbox-Highlight", "ADD")
+                row:SetScript("OnClick", function(self, button)
+                    local item = self.entry
+                    if not item then return end
+                    if button == "RightButton" then
+                        if self.onSaved then
+                            Forget(item.name)
+                        else
+                            Remember(item.name)
+                            print(PREFIX .. (L["|cffffd100%s|r saved to the address book."]):format(item.name))
+                        end
+                        window.Refresh()
+                    elseif IsShiftKeyDown() and self.onSaved then
+                        AskNote(item.name)
+                    else
+                        WriteTo(item.name)
+                    end
+                end)
+                row:SetScript("OnEnter", function(self)
+                    local item = self.entry
+                    if not (item and item.note) then return end
+                    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                    GameTooltip:SetText(item.name)
+                    GameTooltip:AddLine(item.note, 1, 1, 1, true)
+                    GameTooltip:Show()
+                end)
+                row:SetScript("OnLeave", function() GameTooltip:Hide() end)
                 rows[index] = row
             end
-            row.name = name
-            row.text:SetText(name)
+            row.entry = entry
+            row.onSaved = tab.key == "saved"
+            row.check:SetShown(row.onSaved)
+            row.check:SetChecked(picked[entry.name] == true)
+            row.text:ClearAllPoints()
+            row.text:SetPoint("LEFT", row, "LEFT", row.onSaved and 24 or 6, 0)
+            row.text:SetPoint("RIGHT", row.right, "LEFT", -6, 0)
+            row.text:SetText(Coloured(entry.name, entry.class))
+            row.right:SetText(entry.right or "")
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
             row:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, -y)
-            row:SetScript("OnClick", function(self, button)
-                if button == "RightButton" then
-                    Forget(self.name)
-                    window.Refresh()
-                else
-                    WriteTo(self.name)
-                end
-            end)
             row:Show()
             y = y + 20
         end
-        for index = #names + 1, #rows do rows[index]:Hide() end
+        for index = #entries + 1, #rows do
+            rows[index].entry = nil
+            rows[index]:Hide()
+        end
         content:SetHeight(math.max(1, y))
-        window.empty:SetShown(#names == 0)
+        window.empty:SetShown(#entries == 0)
+        window.copies:SetShown(tab.key == "saved")
     end
     window.Refresh = Refresh
 
     window.empty = window:CreateFontString(nil, "OVERLAY", "GameFontDisable")
     window.empty:SetPoint("CENTER", scroll, "CENTER")
     window.empty:SetText(L["No names yet"])
+
+    -- The guild roster arrives a moment after it is asked for.
+    window:RegisterEvent("GUILD_ROSTER_UPDATE")
+    window:SetScript("OnEvent", function(self)
+        if self:IsShown() and settings.bookTab == "guild" then self.Refresh() end
+    end)
 
     search:SetScript("OnTextChanged", Refresh)
     search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
@@ -465,35 +832,180 @@ local function BuildBook()
         Refresh()
     end)
 
-    -- Every ticked name gets a copy of the letter being written.
+    -- Every ticked name gets a copy of the letter being written. Only the
+    -- ticked ones: it used to mean every saved name, and one click could mail
+    -- the whole book. More than a handful asks first.
     local copies = CreateFrame("Button", nil, window, "UIPanelButtonTemplate")
-    copies:SetSize(110, 22)
+    copies:SetSize(120, 22)
     copies:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -14, 14)
-    copies:SetText(L["Copy to all"])
+    copies:SetText(L["Copy to ticked"])
     copies:SetScript("OnClick", function()
         local subject = SendMailSubjectEditBox and SendMailSubjectEditBox:GetText() or ""
         local body = SendMailBodyEditBox and SendMailBodyEditBox:GetText() or ""
         local to = NameKey(SendMailNameEditBox and SendMailNameEditBox:GetText() or "")
         local names = {}
-        for _, name in ipairs(SortedContacts(search:GetText())) do
-            if name ~= to then names[#names + 1] = name end
+        for _, name in ipairs(SortedContacts()) do
+            if picked[name] and name ~= to then names[#names + 1] = name end
         end
         if #names == 0 then
-            print(PREFIX .. L["no other names to copy to."])
+            print(PREFIX .. L["tick the names to copy to first."])
             return
         end
         if subject == "" and body == "" then
             print(PREFIX .. L["write the letter first; copies carry its text, never its attachments."])
             return
         end
-        QueueCopies(names, subject, body)
-        print(PREFIX .. (L["sending %d copies, one a second."]):format(#names))
+        local function Send()
+            QueueCopies(names, subject, body)
+            print(PREFIX .. (L["sending %d copies, one a second."]):format(#names))
+        end
+        if #names <= COPIES_WITHOUT_ASKING then
+            Send()
+            return
+        end
+        if not StaticPopupDialogs.OXEDHUB_MAIL_COPIES then
+            StaticPopupDialogs.OXEDHUB_MAIL_COPIES = {
+                text = "|cff00ff00OxedHub|r |cff9d9d9d" .. L["Mail"] .. "|r\n\n" .. L["Send %d copies of this letter?"],
+                button1 = L["Send"],
+                button2 = L["Cancel"],
+                OnAccept = function(_, data) if data then data() end end,
+                timeout = 0,
+                whileDead = true,
+                hideOnEscape = true,
+                preferredIndex = 3,
+            }
+        end
+        StaticPopup_Show("OXEDHUB_MAIL_COPIES", #names, nil, Send)
     end)
+    window.copies = copies
 
     window:SetScript("OnShow", Refresh)
     window:Hide()
     bookWindow = window
     return window
+end
+
+-- ── Names beside the To box ─────────────────────────────────────────────────
+-- Recent and saved names, then alts, starting with what has been typed.
+-- Beside the box rather than under it: under it is where the game's own
+-- autocomplete (friends and guild) opens, and the two lists sat on each other.
+-- Click only; Tab is left to the game's own list.
+
+local suggestPool       -- the names to offer, gathered when the To box takes focus
+local suggestHooked = false
+
+local function GatherSuggestions()
+    local pool, seen = {}, {}
+    local function Add(name)
+        if type(name) ~= "string" or name == "" or seen[name:lower()] then return end
+        seen[name:lower()] = true
+        pool[#pool + 1] = name
+    end
+    for _, name in ipairs(settings.recent or {}) do Add(name) end
+    for _, name in ipairs(SortedContacts()) do Add(name) end
+    local ok, alts = pcall(AltEntries)
+    if ok and type(alts) == "table" then
+        table.sort(alts, function(a, b) return a.name:lower() < b.name:lower() end)
+        for _, entry in ipairs(alts) do Add(entry.name) end
+    end
+    return pool
+end
+
+local function HideSuggestions()
+    if suggestList then suggestList:Hide() end
+end
+
+local function BuildSuggestList()
+    if suggestList or not SendMailNameEditBox then return suggestList end
+    -- Unnamed: a small list, not a window, so it gets no signature.
+    local list = CreateFrame("Frame", nil, SendMailNameEditBox, "BackdropTemplate")
+    list:SetFrameStrata("DIALOG")
+    list:SetPoint("TOPLEFT", SendMailNameEditBox, "TOPRIGHT", 8, 2)
+    list:SetWidth(150)
+    list:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8",
+        edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+    list:SetBackdropColor(0.05, 0.05, 0.07, 0.95)
+    list:SetBackdropBorderColor(0.35, 0.3, 0.2, 0.9)
+    list.rows = {}
+    for index = 1, SUGGEST_ROWS do
+        local row = CreateFrame("Button", nil, list)
+        row:SetHeight(18)
+        row:SetPoint("TOPLEFT", list, "TOPLEFT", 4, -4 - (index - 1) * 18)
+        row:SetPoint("TOPRIGHT", list, "TOPRIGHT", -4, -4 - (index - 1) * 18)
+        row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.text:SetPoint("LEFT", row, "LEFT", 4, 0)
+        row.text:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+        row.text:SetJustifyH("LEFT")
+        row.text:SetWordWrap(false)
+        row:SetHighlightTexture("Interface\\Buttons\\UI-Listbox-Highlight", "ADD")
+        row:SetScript("OnClick", function(self)
+            if self.name and SendMailNameEditBox then
+                SendMailNameEditBox:SetText(self.name)
+            end
+            list:Hide()
+        end)
+        list.rows[index] = row
+    end
+    list:Hide()
+    suggestList = list
+    return list
+end
+
+local function UpdateSuggestions(box, userInput)
+    if not userInput then return end
+    if not (settings and settings.enabled and settings.suggest) then
+        HideSuggestions()
+        return
+    end
+    local typed = NameKey(SafeText(box:GetText()) or ""):lower()
+    if #typed < 2 then
+        HideSuggestions()
+        return
+    end
+    local list = BuildSuggestList()
+    if not list then return end
+    suggestPool = suggestPool or GatherSuggestions()
+
+    local shown = 0
+    for _, name in ipairs(suggestPool) do
+        local lower = name:lower()
+        if lower ~= typed and lower:sub(1, #typed) == typed then
+            shown = shown + 1
+            local row = list.rows[shown]
+            row.name = name
+            row.text:SetText(name)
+            row:Show()
+            if shown >= SUGGEST_ROWS then break end
+        end
+    end
+    for index = shown + 1, SUGGEST_ROWS do
+        list.rows[index].name = nil
+        list.rows[index]:Hide()
+    end
+    if shown == 0 then
+        list:Hide()
+        return
+    end
+    list:SetHeight(8 + shown * 18)
+    list:Show()
+end
+
+-- HookScript, never SetScript: the game's own autocomplete runs on the same
+-- box and must keep working. The hooks stay once made and ask the settings.
+local function EnsureSuggestHooks()
+    if suggestHooked or not SendMailNameEditBox then return end
+    suggestHooked = true
+    SendMailNameEditBox:HookScript("OnTextChanged", function(self, userInput)
+        local ok = pcall(UpdateSuggestions, self, userInput)
+        if not ok then HideSuggestions() end
+    end)
+    SendMailNameEditBox:HookScript("OnEditFocusGained", function() suggestPool = nil end)
+    -- A moment's grace: the click on a suggestion takes the focus away first.
+    SendMailNameEditBox:HookScript("OnEditFocusLost", function()
+        C_Timer.After(0.3, function()
+            if suggestList and not suggestList:IsMouseOver() then suggestList:Hide() end
+        end)
+    end)
 end
 
 -- ── Ticking letters ─────────────────────────────────────────────────────────
@@ -1086,6 +1598,8 @@ end
 local function OnMailShown()
     BuildBar()
     EnsureForwardButton()
+    EnsureSuggestHooks()
+    RecordSelf()   -- the level may have gone up since login
     if not bar then return end
     bar:Show()
     bar.Refresh()
@@ -1097,6 +1611,8 @@ local function OnMailClosed()
     if bar then bar:Hide() end
     if bookWindow then bookWindow:Hide() end
     if attachWindow then attachWindow:Hide() end
+    HideSuggestions()
+    wipe(picked)
     ClearSelection()
 
     if settings and settings.sessionTotal then
@@ -1121,8 +1637,9 @@ watcher:SetScript("OnEvent", function(_, event, arg1)
         if bar and bar:IsShown() then bar.Refresh() end
     elseif event == "MAIL_SEND_SUCCESS" then
         if settings.learnNames and SendMailNameEditBox then
-            Remember(SendMailNameEditBox:GetText())
+            Remember(SafeText(SendMailNameEditBox:GetText()))
         end
+        HideSuggestions()
         if bar and bar:IsShown() then bar.Refresh() end
     end
 end)
@@ -1132,6 +1649,7 @@ local function Start()
             "MAIL_SEND_SUCCESS", "UPDATE_PENDING_MAIL" }) do
         pcall(watcher.RegisterEvent, watcher, event)
     end
+    RecordSelf()
     -- Already standing at a mailbox when the module is switched on.
     if MailFrame and MailFrame:IsShown() then OnMailShown() end
 end
@@ -1141,6 +1659,7 @@ local function Stop()
     StopRun("closed")
     if bar then bar:Hide() end
     if bookWindow then bookWindow:Hide() end
+    HideSuggestions()
 end
 
 -- ── Settings ────────────────────────────────────────────────────────────────
@@ -1159,6 +1678,7 @@ local function BindSettings()
     -- Built here rather than in DEFAULTS: a table there is shared by reference.
     if type(config.contacts) ~= "table" then config.contacts = {} end
     if type(config.recent) ~= "table" then config.recent = {} end
+    if type(config.alts) ~= "table" then config.alts = {} end
     settings = config
 end
 
@@ -1167,7 +1687,7 @@ local function ShowOptions()
     if not API or not settings then return end
 
     if not optionsWindow then
-        optionsWindow = API:CreateOptionsWindow("Mail", 480, 590)
+        optionsWindow = API:CreateOptionsWindow("Mail", 480, 690)
         local w = optionsWindow
         local function Redraw() if bar then bar.Refresh() end end
 
@@ -1183,6 +1703,13 @@ local function ShowOptions()
         w:AddCheckbox(settings, "sessionTotal", "Print what the visit was worth")
         w:AddCheckbox(settings, "addressBook", "Address Book button", nil, Redraw)
         w:AddCheckbox(settings, "learnNames", "Remember who you write to")
+        local function RedrawBook() if bookWindow and bookWindow:IsShown() then bookWindow.Refresh() end end
+        w:AddCheckbox(settings, "bookAlts", "Alts tab in the Address Book",
+            "Your characters on this account that this one can mail. Each is added when it logs in with Mail switched on.", RedrawBook)
+        w:AddCheckbox(settings, "bookFriends", "Friends tab in the Address Book", nil, RedrawBook)
+        w:AddCheckbox(settings, "bookGuild", "Guild tab in the Address Book", nil, RedrawBook)
+        w:AddCheckbox(settings, "suggest", "Suggest saved names while typing",
+            "Recent and saved names, and your alts, in a small list beside the To box.", HideSuggestions)
         w:AddCheckbox(settings, "copies", "Recent names on the bar", nil, Redraw)
         w:AddCheckbox(settings, "ticks", "Tick boxes on the letters",
             "For Return picked and Tidy up. Tidy up only throws away read letters that hold nothing at all.", Redraw)
@@ -1191,7 +1718,7 @@ local function ShowOptions()
         w:AddCheckbox(settings, "tooltips", "Explain the buttons when the mouse is over them")
 
         w:AddNote("The bar sits under the mailbox window. Open All takes one letter at a time, a third of a second apart: mail sent to the server in a burst is partly dropped, and a dropped take leaves the letter sitting there.")
-        w:AddNote("Copy to all, in the Address Book, sends the letter's subject and text to every name on the list. Attachments exist once and are never copied.")
+        w:AddNote("Copy to ticked, in the Address Book, sends the letter's subject and text to every name you ticked. Attachments exist once and are never copied.")
     end
     optionsWindow:Show()
 end
@@ -1231,7 +1758,8 @@ loginFrame:SetScript("OnEvent", function(self)
     OxedHub.ModuleAPI:Register({
         id       = "mail",
         name     = "Mail",
-        version  = "1.0.0",
+        version  = "1.1.0",
+        updated  = 20261208,    -- address book: alts, friends, guild, notes, suggestions
         author   = "Oxed",
         category = "items",
         keywords = { "mail", "mailbox", "post", "letters", "open all", "address book", "contacts", "gold" },
@@ -1247,6 +1775,7 @@ loginFrame:SetScript("OnEvent", function(self)
             settings = config
             if type(settings.contacts) ~= "table" then settings.contacts = {} end
             if type(settings.recent) ~= "table" then settings.recent = {} end
+            if type(settings.alts) ~= "table" then settings.alts = {} end
             Start()
         end,
 

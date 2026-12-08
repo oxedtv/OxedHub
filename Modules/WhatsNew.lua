@@ -70,6 +70,16 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.4.97",
+        lines = {
+            { "CHANGED", "Auto Queue: Ctrl+click the LFG Eye to lock or unlock its position.", "both" },
+            { "NEW", "Quality of Life: a Healthstones tab. A warlock in a group gets a small list of who has a Healthstone, who used theirs and who has none, learned from trades, the Soulwell and members who run OxedHub. Tell group says who still needs one.", "both" },
+            { "NEW", "Quality of Life: a Soulstone panel for warlocks, under the Healthstones list's options. It shows who carries your Soulstone and for how long, when the spell is ready, and one button that casts it on the player you pinned; click a name in the group below to pin it. /oxss test shows a made-up group.", "midnight" },
+            { "CHANGED", "Chat Filter: an ignored player's note shows in their tooltip and when you hover their name in chat. Right-click a player to ignore them for 1, 7 or 30 days, or start the reason with 7d.", "both" },
+            { "CHANGED", "Mail: the address book has tabs for saved and recent names, your alts, friends and guild, keeps a note per saved name, and offers saved names beside the To box as you type. Copy to all is now Copy to ticked and asks before more than five.", "both" },
+        },
+    },
+    {
         version = "2.4.96",
         lines = {
             { "CHANGED", "ActionHub: the spell picker shows each spell's rank on its icon, the highest in gold. A slot holding your highest rank moves up by itself when you learn the next one; a lower rank you pick on purpose is kept and cast as that rank.", "forever" },

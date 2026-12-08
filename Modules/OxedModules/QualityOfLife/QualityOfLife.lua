@@ -18,6 +18,8 @@
 --   * Social Guard (SocialGuard.lua, its own tab in the options window): decline duels
 --     and invites from strangers, accept invites from guild and friends,
 --     summons and resurrections.
+--   * Healthstones (Healthstones.lua, its own tab): for a warlock, a list of
+--     who in the group has a Healthstone; for everyone, telling the warlock.
 --
 -- ⚠ Notes for whoever edits this next:
 --   * Handy Lockpick puts a SecureActionButton over the bag slot while the
@@ -80,6 +82,18 @@ local DEFAULTS = {
     sgSummons        = false,  -- accept summons
     sgResurrect      = false,  -- accept resurrections
     sgChat           = true,   -- say in chat what was done
+    -- Healthstones (Healthstones.lua).
+    hsPanel      = true,   -- warlocks in a group: the list of who has a Healthstone
+    hsInCombat   = false,  -- keep that list on screen in a fight
+    hsHideAllSet = false,  -- hide the list when everyone has one
+    hsReply      = true,   -- tell a warlock in the group how many Healthstones you carry
+    -- hsPoint / hsRelative / hsX / hsY are written when the list is moved.
+    -- Soulstone (Soulstone.lua).
+    ssPanel      = true,   -- warlocks: the Soulstone panel
+    ssSolo       = false,  -- show it outside a group too
+    ssReadySound = false,  -- a sound when the spell is ready again
+    ssTarget     = "",     -- the pinned player ("" = your target)
+    -- ssPoint / ssRelative / ssX / ssY are written when the panel is moved.
     -- learnPoint / learnX / learnY are written when the learn button is moved.
     -- secretsChain (furthest step of in-order chains, per character) is a
     -- table and is made in Secrets:Start.
@@ -644,6 +658,14 @@ local function Apply()
     if social then
         if running then social:Start(settings) else social:Stop() end
     end
+    local stones = OxedHub.QoLHealthstones
+    if stones then
+        if running then stones:Start(settings) else stones:Stop() end
+    end
+    local soul = OxedHub.QoLSoulstone
+    if soul then
+        if running then soul:Start(settings) else soul:Stop() end
+    end
 end
 
 local function Start()
@@ -660,6 +682,8 @@ local function Stop()
     if OxedHub.QoLSecrets then OxedHub.QoLSecrets:Stop() end
     if OxedHub.QoLAuto then OxedHub.QoLAuto:Stop() end
     if OxedHub.QoLSocial then OxedHub.QoLSocial:Stop() end
+    if OxedHub.QoLHealthstones then OxedHub.QoLHealthstones:Stop() end
+    if OxedHub.QoLSoulstone then OxedHub.QoLSoulstone:Stop() end
 end
 
 -- ── Options ─────────────────────────────────────────────────────────────────
@@ -708,6 +732,8 @@ local TABS = {
       intro = "Things done for you: skipping cinematics, hiding red errors, opening boxes, the combat log and your keystone." },
     { key = "social",     name = "Social Guard",
       intro = "Duels, group invites, summons and resurrections answered for you." },
+    { key = "healthstones", name = "Healthstones",
+      intro = "For warlocks: who in your group has a Healthstone, and a Soulstone panel. For everyone: telling your warlock whether you carry one." },
     { key = "secrets",    name = "Secrets",
       intro = "A checklist of secret mounts, pets, toys and puzzles that ticks itself off." },
 }
@@ -958,6 +984,9 @@ local function ShowOptions(tabKey)
                 if OxedHub.QoLAuto then OxedHub.QoLAuto:Build(tab.page.left, tab.page.right, settings) end
             elseif tab.key == "social" then
                 if OxedHub.QoLSocial then OxedHub.QoLSocial:Build(tab.page.left, tab.page.right, settings) end
+            elseif tab.key == "healthstones" then
+                if OxedHub.QoLHealthstones then OxedHub.QoLHealthstones:Build(tab.page.left, tab.page.right, settings) end
+                if OxedHub.QoLSoulstone then OxedHub.QoLSoulstone:Build(tab.page.left, tab.page.right, settings) end
             elseif tab.key == "secrets" then
                 BuildSecrets(w, tab.page)
             end
@@ -1007,16 +1036,17 @@ loginFrame:SetScript("OnEvent", function(self)
     OxedHub.ModuleAPI:Register({
         id       = "qualityoflife",
         name     = "Quality of Life",
-        version  = "1.7.0",
+        version  = "1.8.0",
         added    = 20261128,
-        updated  = 20261205,    -- Social Guard
+        updated  = 20261208,    -- Healthstones
         author   = "Oxed",
         category = "items",
         keywords = { "quality of life", "qol", "map", "ping", "arrow", "way", "waypoint", "timer", "coordinates", "talking head", "zone text", "toast", "lockpick", "pick lock", "lockbox", "rogue", "mechagnome",
                      "secrets", "secret", "checklist", "hidden mount", "puzzle",
                      "cinematic", "skip", "error", "not enough rage", "open", "container", "unwrap", "combat log", "keystone", "font",
-                     "social guard", "duel", "decline", "invite", "accept", "summon", "resurrect", "res", "stranger" },
-        desc     = "Lockpicking, map ping, secrets, cinematic skip, box opening, keystone and Social Guard.",
+                     "social guard", "duel", "decline", "invite", "accept", "summon", "resurrect", "res", "stranger",
+                     "healthstone", "warlock", "soulwell", "lock", "soulstone", "ss", "hs" },
+        desc     = "Lockpicking, map ping, secrets, cinematic skip, keystone, Social Guard, Healthstones and Soulstone.",
         icon     = "Interface\\Icons\\INV_Misc_Lockbox_1",
         defaults = DEFAULTS,
         OnOptionsShow = function() ShowOptions() end,

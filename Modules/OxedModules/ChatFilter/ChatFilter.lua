@@ -52,6 +52,8 @@ local DEFAULTS = {
     recentDays      = 7,      -- and for how long
     lfgHighlight    = true,   -- color leaders red in LFG and show notes in tooltip
     syncBlizzard    = true,   -- sync top 50 ignores to Blizzard native ignore list
+    showNotes       = true,   -- the ignore note in player tooltips and on names in chat
+    expiryNotice    = false,  -- at login, name the ignores that end within a day
 }
 
 local settings          -- OxedHubDB.modules.chatfilter, bound at login
@@ -66,6 +68,8 @@ local PREFIX = "|cff00ff00OxedHub:|r "
 local REPEAT_WINDOW = 90     -- seconds the same line from the same sender is a repeat
 local LOG_LIMIT = 250        -- blocked lines kept for this session
 local EXPIRY_STEPS = { 0, 1, 7, 30, 90 }   -- days; 0 means never
+local TIMED_IGNORE_DAYS = { 1, 7, 30 }     -- the right-click "Ignore for a while" choices
+local MAX_IGNORE_DAYS = 365                -- "400d" in the reason box is cut to this
 
 -- Forward declarations
 local RefreshManager, OpenManager, SetIgnored, SyncToBlizzard, HookBlizzardIgnore, ConfirmDelete
@@ -117,6 +121,21 @@ local function EnsureData()
     settings.filters = type(settings.filters) == "table" and settings.filters or {}
     -- name -> { seen, where, class, guid, count }: who you played with lately.
     settings.recent  = type(settings.recent) == "table" and settings.recent or {}
+end
+
+-- One line per ignore that ends within a day, said once at login.
+local function NoticeExpiring()
+    if not (settings.enabled and settings.expiryNotice) then return end
+    local now = time()
+    for full, entry in pairs(settings.players) do
+        local expires = type(entry) == "table" and tonumber(entry.expires) or 0
+        if expires > now and expires - now <= 86400 then
+            local hours = math.max(1, math.ceil((expires - now) / 3600))
+            local line = (L["your ignore on %s ends in %dh."]):format(full, hours)
+            if entry.note then line = line .. L[" Reason: "] .. entry.note end
+            print(PREFIX .. line)
+        end
+    end
 end
 
 local function PruneExpired()
@@ -184,7 +203,8 @@ local function AskReason(full)
         StaticPopupDialogs.OXEDHUB_IGNORE_REASON = {
             -- Branded, so it is never mistaken for another addon's ignore popup.
             text = "|cff00ff00OxedHub|r |cff9d9d9d" .. L["Chat Filter"] .. "|r\n\n"
-                .. L["Ignoring |cffffd100%s|r.\nWhy? (shown whenever they turn up again)"],
+                .. L["Ignoring |cffffd100%s|r.\nWhy? (shown whenever they turn up again)"]
+                .. "\n|cff9d9d9d" .. L["Start with 7d to end the ignore after 7 days."] .. "|r",
             button1 = L["Save"],
             button2 = L["Skip"],
             hasEditBox = true,
@@ -200,6 +220,15 @@ local function AskReason(full)
                 if box and type(entry) == "table" then
                     local text = box:GetText() or ""
                     text = text:match("^%s*(.-)%s*$")
+                    -- "7d spam in trade" (or just "7d"): the ignore ends in
+                    -- 7 days and the rest is the note.
+                    local days, rest = text:match("^(%d+)[dD]%s+(.+)$")
+                    if not days then days, rest = text:match("^(%d+)[dD]$"), "" end
+                    days = tonumber(days)
+                    if days and days > 0 then
+                        entry.expires = time() + math.min(days, MAX_IGNORE_DAYS) * 86400
+                        text = rest
+                    end
                     entry.note = text ~= "" and text or nil
                     if RefreshManager then RefreshManager() end
                 end
@@ -253,6 +282,33 @@ local function NoteFor(full)
     local realm = full and full:match("%-(.+)$")
     if realm and settings.realms[realm:lower()] then return L["ignored realm"] end
     return nil
+end
+
+-- "Ignore ends in 3d" / "... in 5h", or nil for an ignore that never ends.
+local function ExpiryText(entry)
+    local expires = type(entry) == "table" and tonumber(entry.expires) or 0
+    if expires <= 0 then return nil end
+    local left = expires - time()
+    if left <= 0 then return nil end
+    local span
+    if left >= 86400 then
+        span = ("%dd"):format(math.ceil(left / 86400))
+    else
+        span = ("%dh"):format(math.max(1, math.ceil(left / 3600)))
+    end
+    return (L["Ignore ends in %s"]):format(span)
+end
+
+-- The lines an ignored player gets in a tooltip: who ignored them, the note,
+-- and when it ends.
+local function AddIgnoreLines(tooltip, full)
+    tooltip:AddLine(L["|cffff5555Ignored by OxedHub|r"])
+    local note = NoteFor(full)
+    if note and note ~= "" then
+        tooltip:AddLine(L["|cffffd100Note:|r "] .. note, 1, 1, 1, true)
+    end
+    local ends = ExpiryText(settings.players[full])
+    if ends then tooltip:AddLine(ends, 0.6, 0.6, 0.6) end
 end
 
 local function WarnIgnored(full, what, loud)
@@ -1161,6 +1217,89 @@ local function HookLFG()
     end
 end
 
+-- ── The note where you meet them ────────────────────────────────────────────
+-- An ignored player's note in their tooltip (mouse over them, their frame or
+-- a nameplate), and on their name in chat.
+--
+-- ⚠ A post-call on the unit tooltip cannot be taken off again, so it asks
+-- settings.enabled / showNotes every time. In combat the unit and its name
+-- can be secret: FullName turns a secret into nil, and nil adds nothing.
+
+local function TooltipUnitNote(tooltip)
+    if not (settings and settings.enabled and settings.showNotes) then return end
+    if tooltip ~= GameTooltip then return end
+    local okUnit, _, unit = pcall(tooltip.GetUnit, tooltip)
+    if not okUnit or type(unit) ~= "string" or SecretValue(unit) then return end
+    local okPlayer, isPlayer = pcall(UnitIsPlayer, unit)
+    if not okPlayer or SecretValue(isPlayer) or not isPlayer then return end
+    local okName, name, realm = pcall(UnitName, unit)
+    if not okName then return end
+    local full = FullName(name, realm)
+    if full and IsIgnoredPlayer(full) then AddIgnoreLines(tooltip, full) end
+end
+
+local chatTipShown = false
+local hookedChatFrames = {}
+
+local function OnChatLinkEnter(frame, link)
+    if not (settings and settings.enabled and settings.showNotes) then return end
+    if InCombatLockdown() then return end
+    if type(link) ~= "string" or SecretValue(link) then return end
+    local name = link:match("^player:([^:]+)")
+    if not name then return end
+    local full = FullName(name)
+    if not (full and IsIgnoredPlayer(full)) then return end
+    GameTooltip:SetOwner(frame, "ANCHOR_CURSOR")
+    GameTooltip:SetText(full)
+    AddIgnoreLines(GameTooltip, full)
+    GameTooltip:Show()
+    chatTipShown = true
+end
+
+local function OnChatLinkLeave()
+    if chatTipShown then
+        chatTipShown = false
+        GameTooltip:Hide()
+    end
+end
+
+local function HookChatFrame(frame)
+    if not frame or hookedChatFrames[frame] or not frame.HookScript then return end
+    hookedChatFrames[frame] = true
+    frame:HookScript("OnHyperlinkEnter", function(self, link) pcall(OnChatLinkEnter, self, link) end)
+    frame:HookScript("OnHyperlinkLeave", OnChatLinkLeave)
+end
+
+local function HookAllChatFrames()
+    for i = 1, (NUM_CHAT_WINDOWS or 10) do HookChatFrame(_G["ChatFrame" .. i]) end
+    -- Whisper windows popped out on their own are made later.
+    if type(CHAT_FRAMES) == "table" then
+        for _, frameName in ipairs(CHAT_FRAMES) do HookChatFrame(_G[frameName]) end
+    end
+end
+
+local notesHooked = false
+local function HookNotes()
+    if notesHooked then return end
+    notesHooked = true
+    if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall
+        and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Unit then
+        TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Unit, function(tooltip)
+            pcall(TooltipUnitNote, tooltip)
+        end)
+    elseif GameTooltip and GameTooltip.HookScript then
+        -- Older clients: the script only exists there, and hooking a script
+        -- a frame does not have is an error, hence the pcall.
+        pcall(GameTooltip.HookScript, GameTooltip, "OnTooltipSetUnit", function(tooltip)
+            pcall(TooltipUnitNote, tooltip)
+        end)
+    end
+    HookAllChatFrames()
+    if FCF_OpenTemporaryWindow then
+        hooksecurefunc("FCF_OpenTemporaryWindow", function() pcall(HookAllChatFrames) end)
+    end
+end
+
 -- ── Right-Click Menus (Retail 11.x Menu API) ────────────────────────────────
 
 local function MenuTarget(contextData, owner)
@@ -1242,6 +1381,17 @@ local function InstallMenus()
                 SetIgnored(full, not ignored)
                 if not ignored then AskReason(full) end
             end)
+            -- An ignore that ends by itself: the list prunes it at login.
+            if not ignored then
+                local timed = root:CreateButton(L["Ignore for a while (OxedHub)"])
+                for _, days in ipairs(TIMED_IGNORE_DAYS) do
+                    local label = days == 1 and L["1 day"] or (L["%d days"]):format(days)
+                    timed:CreateButton(label, function()
+                        SetIgnored(full, true, nil, days)
+                        AskReason(full)
+                    end)
+                end
+            end
             -- A name clicked in chat brings the line it came from. The game's
             -- own chat menu has no Report at all; this one sends the message
             -- along with the name. Unit menus already have Blizzard's Report.
@@ -2236,6 +2386,7 @@ local function Install()
     InstallMenus()
     HookLFG()
     HookBlizzardIgnore()
+    HookNotes()
 
     SLASH_OXEDCHATFILTER1 = "/oxfilter"
     SLASH_OXEDCHATFILTER2 = "/chatfilter"
@@ -2302,6 +2453,9 @@ local function ShowOptions()
             "When you sign up to a group an ignored player leads, are invited by one, or one applies to your group.")
         optionsWindow:AddCheckbox(settings, "askReason", "Ask for a reason when ignoring",
             "A small window after each ignore, including the game's own Ignore. Skip keeps them ignored with no note.")
+        optionsWindow:AddCheckbox(settings, "showNotes", "Show the note on ignored players",
+            "In their tooltip when you mouse over them, and when you hover their name in chat.")
+        optionsWindow:AddCheckbox(settings, "expiryNotice", "Say at login when an ignore ends within a day")
         optionsWindow:AddCheckbox(settings, "trackRecent", "Remember who I played with",
             "Group, dungeon, key, raid, battleground and arena players, in the manager's Recent Players tab.")
         optionsWindow:AddSlider(settings, "recentDays", "Keep them for", 1, 30, 1, "%s %d days")
@@ -2348,6 +2502,7 @@ loginFrame:SetScript("OnEvent", function(self)
     self:UnregisterEvent("PLAYER_LOGIN")
     BindSettings()
     PruneExpired()
+    NoticeExpiring()
 
     if settings.enabled ~= false and settings.syncBlizzard then
         C_Timer.After(3, function() SyncToBlizzard(true) end)
@@ -2364,8 +2519,8 @@ loginFrame:SetScript("OnEvent", function(self)
     OxedHub.ModuleAPI:Register({
         id       = "chatfilter",
         name     = "Chat Filter",
-        version  = "1.6.1",
-        updated  = 20261030.7,  -- OxedHub name on the ignore reason popup
+        version  = "1.7.0",
+        updated  = 20261208,    -- ignore note in tooltips and chat, ignore for a while
         author   = "Oxed",
         category = "chat",
         keywords = { "chat", "spam", "ignore", "filter", "block", "mute", "words", "gil" },

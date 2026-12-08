@@ -16,6 +16,7 @@ ignore:
   - README.md
   - CLAUDE.md
   - RESTYLE.md
+  - INTEGRATION-PLAN.md
   - scripts
 
 # No manual-changelog on purpose: the packager builds release notes from the

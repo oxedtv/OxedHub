@@ -717,7 +717,58 @@ local function SetupEyeButton()
     label:SetPoint("BOTTOM", eyeMoverOverlay, "TOP", 0, 3)
     label:SetText(L["LFG Eye"])
     label:SetTextColor(0.4, 1.0, 0.5)
+    local hint = eyeMoverOverlay:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    hint:SetPoint("TOP", eyeMoverOverlay, "BOTTOM", 0, -3)
+    hint:SetText(L["Ctrl+click: lock"])
     eyeMoverOverlay:Hide()
+
+    -- ── Ctrl+click locks and unlocks the eye ──
+    -- A catcher of our own over the eye, taking the mouse only while Ctrl is
+    -- held over it. Blizzard's own click is never replaced (that would taint
+    -- the Group Finder window it opens), it simply never sees a Ctrl+click.
+    local catcher = CreateFrame("Button", nil, btn)
+    catcher:SetAllPoints(btn)
+    catcher:SetFrameLevel(btn:GetFrameLevel() + 20)
+    catcher:EnableMouse(false)
+    catcher:RegisterForClicks("LeftButtonUp")
+
+    local function ShowCatcherTip(self)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:SetText(L["LFG Eye"])
+        GameTooltip:AddLine(settings.eyeLocked and L["Ctrl+click to unlock its position."]
+            or L["Ctrl+click to lock its position."], 1, 1, 1)
+        GameTooltip:Show()
+    end
+
+    local function WantCatcher()
+        return Active("movableEye") and IsControlKeyDown() and btn:IsVisible() and btn:IsMouseOver()
+    end
+
+    local function UpdateCatcher()
+        local want = WantCatcher() and true or false
+        if want == catcher:IsMouseEnabled() then return end
+        catcher:EnableMouse(want)
+        if want then ShowCatcherTip(catcher) elseif GameTooltip:GetOwner() == catcher then GameTooltip:Hide() end
+    end
+
+    catcher:SetScript("OnClick", function(self)
+        if not Active("movableEye") then return end
+        settings.eyeLocked = not settings.eyeLocked
+        print(PREFIX .. (settings.eyeLocked and L["LFG Eye position locked."] or L["LFG Eye position unlocked."]))
+        UpdateEyeAppearance()
+        ShowCatcherTip(self)
+    end)
+    catcher:SetScript("OnLeave", function(self)
+        self:EnableMouse(false)
+        if GameTooltip:GetOwner() == self then GameTooltip:Hide() end
+    end)
+
+    -- Ctrl pressed or let go while over the eye, or the mouse arriving with
+    -- Ctrl already held.
+    local modifierWatch = CreateFrame("Frame")
+    modifierWatch:RegisterEvent("MODIFIER_STATE_CHANGED")
+    modifierWatch:SetScript("OnEvent", function() pcall(UpdateCatcher) end)
+    btn:HookScript("OnEnter", function() pcall(UpdateCatcher) end)
 
     btn:SetScript("OnDragStart", function(self)
         if not Active("movableEye") then return end
@@ -1806,7 +1857,7 @@ local function ShowOptions()
                 UpdateEyeAppearance()
             end)
         w:AddCheckbox(settings, "eyeLocked", "Lock LFG Eye position",
-            "Locks the LFG Eye in place to prevent accidental dragging.", function()
+            "Locks the LFG Eye in place to prevent accidental dragging. Ctrl+click the eye to lock or unlock it.", function()
                 UpdateEyeAppearance()
             end)
         w:AddCheckbox(settings, "eyeTooltip", "List my queues when hovering the eye",
@@ -1911,7 +1962,7 @@ loginFrame:SetScript("OnEvent", function(self)
         id       = "autoqueue",
         name     = "Auto Queue",
         version  = "1.4.0",
-        updated  = 20261128,    -- Midnight: progress ring and wait vs average on the queue eye
+        updated  = 20261208,    -- Ctrl+click the LFG Eye to lock or unlock it
         author   = "Oxed",
         category = "groups",
         keywords = { "queue", "lfg", "group finder", "role check", "ready check", "dungeon", "apply", "sign up", "eye", "movable eye" },
