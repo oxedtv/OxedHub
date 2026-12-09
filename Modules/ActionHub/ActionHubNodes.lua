@@ -2649,6 +2649,188 @@ local function StyleButton(btn, style, size, isPreview)
 end
 
 
+-- ─────────────────────────────────────────────────────────────────────────
+-- Weapon spells: Auto Shot, Shoot, Throw and Attack. On the game's own bars
+-- their icon is the weapon in hand and the button lights while it repeats;
+-- a hub node did neither, so a bow swapped for a crossbow still showed the
+-- bow and nothing showed that Auto Shot was running.
+-- ─────────────────────────────────────────────────────────────────────────
+
+local INV_MAINHAND = INVSLOT_MAINHAND or 16
+local INV_RANGED = INVSLOT_RANGED or 18
+local ATTACK_SPELL = 6603
+
+-- spellID -> "ranged" or "melee": which hand's weapon the icon shows.
+local WEAPON_SPELLS = {
+    [75] = "ranged",     -- Auto Shot
+    [5019] = "ranged",   -- Shoot (wand)
+    [3018] = "ranged",   -- Shoot (bow, gun, crossbow)
+    [2480] = "ranged",   -- Shoot Bow
+    [7918] = "ranged",   -- Shoot Gun
+    [7919] = "ranged",   -- Shoot Crossbow
+    [2764] = "ranged",   -- Throw
+    [ATTACK_SPELL] = "melee",
+}
+
+local function SlotWeaponKind(slot)
+    if not (slot and slot.type == "spell") then return nil end
+    return WEAPON_SPELLS[tonumber(slot.id) or 0]
+end
+
+-- The icon a spell node shows: the weapon in hand for weapon spells, the
+-- spell's own icon otherwise. nil when there is nothing better to offer.
+function ActionHub:GetWeaponSpellIcon(slot)
+    local kind = SlotWeaponKind(slot)
+    if not kind or not GetInventoryItemTexture then return nil end
+    local tex
+    if kind == "ranged" then
+        tex = GetInventoryItemTexture("player", INV_RANGED)
+    end
+    return tex or GetInventoryItemTexture("player", INV_MAINHAND)
+end
+
+-- Whether Auto Shot / Shoot is repeating, and whether melee auto-attack is
+-- on. Kept from the game's own events, so nothing is asked in a fight.
+local autoRepeating = false
+local meleeAttacking = false
+
+local function IsWeaponSpellActive(slot)
+    local kind = SlotWeaponKind(slot)
+    if kind == "melee" then return meleeAttacking end
+    if kind ~= "ranged" or not autoRepeating then return false end
+    -- With several weapon spells on a hub, light only the one repeating.
+    -- If the client cannot say, light them all rather than none.
+    local id = tonumber(slot.id)
+    local fn = (C_Spell and C_Spell.IsAutoRepeatSpell) or nil
+    local arg = id
+    if not fn and IsAutoRepeatSpell then
+        fn = IsAutoRepeatSpell
+        arg = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)
+    end
+    if fn and arg then
+        local ok, v = pcall(fn, arg)
+        if ok and not (issecretvalue and issecretvalue(v)) then
+            return v and true or false
+        end
+    end
+    return true
+end
+
+-- The "running" look, like the game's bars: a gold frame that stays and a
+-- red flash that pulses. On a child frame of the node; only the flash
+-- texture animates, never the node itself.
+local function ApplyWeaponActiveMark(btn, on)
+    if not on then
+        if btn.weaponActive then
+            btn.weaponActive.flashAnim:Stop()
+            btn.weaponActive:Hide()
+        end
+        return
+    end
+    local m = btn.weaponActive
+    if not m then
+        m = CreateFrame("Frame", nil, btn)
+        m:SetAllPoints(btn)
+        m:SetFrameLevel(btn:GetFrameLevel() + 8)
+        local hl = m:CreateTexture(nil, "OVERLAY", nil, 5)
+        hl:SetTexture("Interface\\Buttons\\CheckButtonHilight")
+        hl:SetBlendMode("ADD")
+        hl:SetAllPoints(m)
+        local flash = m:CreateTexture(nil, "OVERLAY", nil, 6)
+        flash:SetTexture("Interface\\Buttons\\UI-QuickslotRed")
+        flash:SetBlendMode("ADD")
+        flash:SetAllPoints(m)
+        local g = flash:CreateAnimationGroup()
+        g:SetLooping("BOUNCE")
+        local a = g:CreateAnimation("Alpha")
+        a:SetFromAlpha(1)
+        a:SetToAlpha(0.1)
+        a:SetDuration(0.4)
+        m.flashAnim = g
+        for i = 1, 4 do
+            local e = m:CreateTexture(nil, "OVERLAY", nil, 7)
+            e:SetColorTexture(1, 0.75, 0.1, 1)
+            if i <= 2 then
+                local p = (i == 1) and "TOP" or "BOTTOM"
+                e:SetPoint(p .. "LEFT", m, p .. "LEFT", 0, 0)
+                e:SetPoint(p .. "RIGHT", m, p .. "RIGHT", 0, 0)
+                e:SetHeight(2)
+            else
+                local p = (i == 3) and "LEFT" or "RIGHT"
+                e:SetPoint("TOP" .. p, m, "TOP" .. p, 0, 0)
+                e:SetPoint("BOTTOM" .. p, m, "BOTTOM" .. p, 0, 0)
+                e:SetWidth(2)
+            end
+        end
+        btn.weaponActive = m
+    end
+    m:Show()
+    if not m.flashAnim:IsPlaying() then m.flashAnim:Play() end
+end
+
+-- Called when a node is drawn, and by the events below.
+function ActionHub:ApplyWeaponSpellState(btn, slot)
+    if not btn then return end
+    local kind = SlotWeaponKind(slot)
+    if not kind then
+        ApplyWeaponActiveMark(btn, false)
+        return
+    end
+    if btn.icon and not (slot.customIcon and ResolveCustomIcon(slot.customIcon)) then
+        local tex = self:GetWeaponSpellIcon(slot)
+        if tex then btn.icon:SetTexture(tex) end
+    end
+    ApplyWeaponActiveMark(btn, btn:IsShown() and IsWeaponSpellActive(slot))
+end
+
+function ActionHub:UpdateWeaponSpellNodes()
+    for _, w in ipairs(self.widgets or {}) do
+        for _, btn in ipairs((w and w.buttons) or {}) do
+            if btn and (btn.slotData or btn.weaponActive) then
+                self:ApplyWeaponSpellState(btn, btn.slotData)
+            end
+        end
+    end
+    -- The preview in the ActionHub tab shows the weapon too.
+    local tab = self.tab
+    if tab and tab.ringButtons and tab:IsVisible() then
+        for _, btn in ipairs(tab.ringButtons) do
+            local slot = btn.slotData
+            if btn:IsShown() and SlotWeaponKind(slot) and btn.icon
+                and not (slot.customIcon and ResolveCustomIcon(slot.customIcon)) then
+                local tex = self:GetWeaponSpellIcon(slot)
+                if tex then btn.icon:SetTexture(tex) end
+            end
+        end
+    end
+end
+
+local weaponFrame = CreateFrame("Frame")
+weaponFrame:RegisterEvent("START_AUTOREPEAT_SPELL")
+weaponFrame:RegisterEvent("STOP_AUTOREPEAT_SPELL")
+weaponFrame:RegisterEvent("PLAYER_ENTER_COMBAT")
+weaponFrame:RegisterEvent("PLAYER_LEAVE_COMBAT")
+weaponFrame:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
+weaponFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
+weaponFrame:SetScript("OnEvent", function(_, event, slotID)
+    if event == "START_AUTOREPEAT_SPELL" then
+        autoRepeating = true
+    elseif event == "STOP_AUTOREPEAT_SPELL" then
+        autoRepeating = false
+    elseif event == "PLAYER_ENTER_COMBAT" then
+        meleeAttacking = true
+    elseif event == "PLAYER_LEAVE_COMBAT" then
+        meleeAttacking = false
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        autoRepeating, meleeAttacking = false, false
+    elseif event == "PLAYER_EQUIPMENT_CHANGED" then
+        slotID = tonumber(slotID)
+        if slotID and slotID ~= INV_MAINHAND and slotID ~= INV_RANGED then return end
+    end
+    if not (OxedHub.db and OxedHub.ActionHub) then return end
+    pcall(ActionHub.UpdateWeaponSpellNodes, ActionHub)
+end)
+
 -- Handed to the ActionHub files loaded after this one.
 Private.ApplyButtonColoring = ApplyButtonColoring
 Private.ApplyReadyGlow = ApplyReadyGlow

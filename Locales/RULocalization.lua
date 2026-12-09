@@ -821,7 +821,7 @@ L["ANIM_PLAY"] = "Запуск"
 L["ANIM_STOP"] = "Стоп"
 L["ANIM_SAVE"] = "Сохранить анимацию"
 
-L["RELEASE_TITLE"] = "Релиз 2.4.98"
+L["RELEASE_TITLE"] = "Релиз 2.4.99"
 L["RELEASE_SUBTITLE"] = "Что нового в этом обновлении"
 L["ANIM_CUSTOM_TITLE"] = "Собственные анимации"
 L["ANIM_CUSTOM_DESC"] = "Управляйте своей библиотекой анимаций здесь. Используйте кнопку Добавить анимацию для настройки кастомных спрайт-листов."
@@ -7025,3 +7025,22 @@ L["Quality of Life: a Player History tab. A player's tooltip shows the year they
 L["Quality of Life: the Healthstones tab shows only on warlocks. Everyone else still tells their warlock how many Healthstones they carry."] = "Качество жизни: вкладка «Камни здоровья» показывается только чернокнижникам. Остальные по-прежнему сообщают своему чернокнижнику, сколько у них камней здоровья."
 L["•  Call Me Back: the taskbar icon flashes when you are needed."] = "•  Позови меня: значок на панели задач мигает, когда вы нужны."
 L["•  Player History: player since, M+ rating and raid in tooltips."] = "•  История игрока: год начала, рейтинг М+ и рейд в подсказках."
+
+-- ActionHub: telling ranks and nodes apart while filling a hub
+L["Rank %d of %d"] = "Ранг %d из %d"
+L["This slot keeps this rank."] = "Ячейка сохранит этот ранг."
+L["Replaces: %s"] = "Заменит: %s"
+L["Release to put it here"] = "Отпустите, чтобы поставить сюда"
+L["Drop it on a node"] = "Перетащите на ячейку"
+L["In this node now."] = "Сейчас стоит в этой ячейке."
+L["Click to put it in the selected node, or drag it onto any node."] = "Щелчок ставит в выбранную ячейку, или перетащите на любую ячейку."
+L["Stop moving nodes"] = "Закончить перемещение ячеек"
+L["Click to leave move mode and keep the new positions."] = "Нажмите, чтобы выйти из режима перемещения и сохранить новые места."
+L["Select a node first, then click to drag nodes around."] = "Сначала выберите ячейку, затем нажмите, чтобы перетаскивать ячейки."
+
+-- Release 2.4.99
+L["ActionHub: the node you are filling and its spell in the list are marked with a pulsing cyan frame, easy to see even on yellow icons. Nodes show the rank they hold, tooltips open above, and a dragged spell carries its name and rank and lights the node it will land on."] = "ActionHub: ячейка, которую вы заполняете, и её заклинание в списке отмечены пульсирующей голубой рамкой — её видно даже на жёлтых иконках. Ячейки показывают свой ранг, подсказки открываются сверху, а перетаскиваемое заклинание показывает имя и ранг и подсвечивает ячейку, куда оно встанет."
+L["ActionHub: Auto Shot, Shoot, Throw and Attack nodes show the weapon in your hand, and light up like the game's bars while they are running."] = "ActionHub: ячейки «Автоматическая стрельба», «Выстрел», «Метание» и «Атака» показывают оружие в руках и подсвечиваются, пока работают, как на панелях игры."
+L["ActionHub: while moving nodes the button reads Stop and glows red, so the way out of move mode is clear."] = "ActionHub: во время перемещения ячеек кнопка называется «Стоп» и светится красным, чтобы было понятно, как выйти из режима перемещения."
+L["•  ActionHub: clear selection, ranks on nodes, drag labels."] = "•  ActionHub: заметный выбор, ранги на ячейках, подписи при перетаскивании."
+L["•  ActionHub: Auto Shot shows your weapon and lights up."] = "•  ActionHub: Автоматическая стрельба показывает оружие и подсвечивается."

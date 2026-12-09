@@ -70,6 +70,14 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.4.99",
+        lines = {
+            { "CHANGED", "ActionHub: the node you are filling and its spell in the list are marked with a pulsing cyan frame, easy to see even on yellow icons. Nodes show the rank they hold, tooltips open above, and a dragged spell carries its name and rank and lights the node it will land on.", "both" },
+            { "NEW", "ActionHub: Auto Shot, Shoot, Throw and Attack nodes show the weapon in your hand, and light up like the game's bars while they are running.", "forever" },
+            { "CHANGED", "ActionHub: while moving nodes the button reads Stop and glows red, so the way out of move mode is clear.", "both" },
+        },
+    },
+    {
         version = "2.4.98",
         lines = {
             { "NEW", "Quality of Life: a Call Me Back tab. Alt-tab away while you eat, fly or wait, and the game's taskbar icon flashes when it is time to come back: food and drink done, flight landed, corpse reached, crafting done, summon or resurrection, ready check, trade, bags full, an idle logout warning and more, each its own switch. A sound can play too, always or only while you are Away.", "both" },

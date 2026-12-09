@@ -228,6 +228,7 @@ function ActionHub:RefreshPickerList()
                     slots[dialog.slotIndex].assignmentMode = item.assignmentMode
                 end
                 ActionHub:RefreshTab()
+                ActionHub:FlashPreviewSlot(dialog.slotSide, dialog.slotIndex)
                 ActionHub:RefreshPickerList()
             end)
 
@@ -280,6 +281,7 @@ function ActionHub:RefreshPickerList()
                             s.assignmentMode = ActionHub.dragData.assignmentMode
                         end
                         ActionHub:RefreshTab()
+                        ActionHub:FlashPreviewSlot(dropTarget.slotSide, dropTarget.slotIndex)
                         ActionHub:RefreshWidget()
                     end
                     ActionHub.dragData = nil
@@ -432,6 +434,7 @@ function ActionHub:RefreshPickerList()
                 end
 
                 ActionHub:RefreshTab()
+                ActionHub:FlashPreviewSlot(dialog.slotSide, dialog.slotIndex)
                 ActionHub:RefreshPickerList()
                 if ActionHub.RefreshWidget then
                     ActionHub:RefreshWidget()
@@ -792,6 +795,7 @@ function ActionHub:RefreshPickerList()
                     slots[dialog.slotIndex].requiresTarget = nil
                 end
                 ActionHub:RefreshTab()
+                ActionHub:FlashPreviewSlot(dialog.slotSide, dialog.slotIndex)
                 ActionHub:RefreshPickerList()
                 if ActionHub.RefreshWidget then
                     ActionHub:RefreshWidget()
@@ -850,6 +854,7 @@ function ActionHub:RefreshPickerList()
                             ActionHub:ApplyPickedSpellRank(s, ActionHub.dragData.spellItem)
                         end
                         ActionHub:RefreshTab()
+                        ActionHub:FlashPreviewSlot(dropTarget.slotSide, dropTarget.slotIndex)
                         ActionHub:RefreshWidget()
                     end
                     ActionHub.dragData = nil
@@ -986,6 +991,7 @@ function ActionHub:RefreshPickerList()
                     slots[dialog.slotIndex].requiresTarget = nil
                 end
                 ActionHub:RefreshTab()
+                ActionHub:FlashPreviewSlot(dialog.slotSide, dialog.slotIndex)
                 ActionHub:RefreshPickerList()
                 if ActionHub.RefreshWidget then
                     ActionHub:RefreshWidget()
@@ -1043,6 +1049,7 @@ function ActionHub:RefreshPickerList()
                             s.requiresTarget = nil
                         end
                         ActionHub:RefreshTab()
+                        ActionHub:FlashPreviewSlot(dropTarget.slotSide, dropTarget.slotIndex)
                         ActionHub:RefreshWidget()
                     end
                     ActionHub.dragData = nil
@@ -1084,10 +1091,18 @@ function ActionHub:RefreshPickerList()
         local cols = 5
         local x, y = 0, 0
 
+        -- The spell already in the node being filled, marked in the list.
+        local curSlots = ActionHub:GetSlotsForSide(ActionHub:GetActiveHubDB(), dialog.slotSide)
+        local curSlot = curSlots and dialog.slotIndex and curSlots[dialog.slotIndex]
+        local curSpell = curSlot and curSlot.type == "spell" and tonumber(curSlot.id) or nil
+        local selectedRow
+
         for i, item in ipairs(items) do
             local btn = CreateFrame("Button", nil, child, "BackdropTemplate")
             btn:SetSize(btnSize, btnSize)
             btn:SetPoint("TOPLEFT", child, "TOPLEFT", x * (btnSize + spacing) + 12, -(y * (btnSize + spacing)) - 4)
+            local isSelected = curSpell ~= nil and item.id == curSpell
+            if isSelected then selectedRow = y end
             btn:SetBackdrop({
                 bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
                 edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
@@ -1116,26 +1131,52 @@ function ActionHub:RefreshPickerList()
                     badge:SetTextColor(1, 0.82, 0)
                 else
                     badge:SetTextColor(0.75, 0.75, 0.75)
-                    iconTex:SetVertexColor(0.6, 0.6, 0.6)
+                    if not isSelected then iconTex:SetVertexColor(0.6, 0.6, 0.6) end
                 end
             end
 
+            -- The one in the node now: the same pulsing cyan frame as the
+            -- selected node in the preview, so the two are clearly linked.
+            local restR, restG, restB = 0.4, 0.25, 0.1
+            if isSelected then
+                local c = ActionHub.SELECT_COLOR or { 0.25, 0.95, 1 }
+                restR, restG, restB = c[1], c[2], c[3]
+                btn:SetBackdropBorderColor(restR, restG, restB, 1)
+                btn:SetBackdropColor(0.02, 0.2, 0.25, 0.95)
+                iconTex:SetVertexColor(1, 1, 1)
+                ActionHub:SetSelectOutline(btn, true, false)
+                local tick = btn:CreateTexture(nil, "OVERLAY", nil, 7)
+                tick:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
+                tick:SetVertexColor(restR, restG, restB)
+                tick:SetSize(20, 20)
+                tick:SetPoint("TOPLEFT", btn, "TOPLEFT", -3, 4)
+            end
+
             btn:SetScript("OnEnter", function(self)
-                self:SetBackdropBorderColor(1, 0.82, 0, 0.8)
-                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-                if item.id then GameTooltip:SetSpellByID(item.id) else GameTooltip:SetText(item.name) end
+                self:SetBackdropBorderColor(1, 0.82, 0, 1)
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                if not (item.id and pcall(GameTooltip.SetSpellByID, GameTooltip, item.id)) then
+                    GameTooltip:SetText(tostring(item.name))
+                end
                 if ranked then
                     GameTooltip:AddLine(" ")
+                    GameTooltip:AddLine(string.format(OxedHub.T("Rank %d of %d"), item.rank, item.topRank), 1, 0.82, 0)
                     if isTop then
                         GameTooltip:AddLine(OxedHub.T("Highest rank you know: the slot moves up by itself when you learn the next one."), 0.4, 1, 0.4, true)
                     else
-                        GameTooltip:AddLine(string.format(OxedHub.T("Rank %d of %d: the slot keeps this rank."), item.rank, item.topRank), 1, 0.6, 0.2, true)
+                        GameTooltip:AddLine(OxedHub.T("This slot keeps this rank."), 1, 0.6, 0.2, true)
                     end
+                end
+                GameTooltip:AddLine(" ")
+                if isSelected then
+                    GameTooltip:AddLine(OxedHub.T("In this node now."), 0.3, 1, 0.4)
+                else
+                    GameTooltip:AddLine(OxedHub.T("Click to put it in the selected node, or drag it onto any node."), 0.7, 0.7, 0.7, true)
                 end
                 GameTooltip:Show()
             end)
             btn:SetScript("OnLeave", function(self)
-                self:SetBackdropBorderColor(0.4, 0.25, 0.1, 1)
+                self:SetBackdropBorderColor(restR, restG, restB, 1)
                 GameTooltip:Hide()
             end)
 
@@ -1152,6 +1193,7 @@ function ActionHub:RefreshPickerList()
                     ActionHub:ApplyPickedSpellRank(slots[dialog.slotIndex], item)
                 end
                 ActionHub:RefreshTab()
+                ActionHub:FlashPreviewSlot(dialog.slotSide, dialog.slotIndex)
                 ActionHub:RefreshPickerList()
                 if ActionHub.RefreshWidget then ActionHub:RefreshWidget() end
             end)
@@ -1207,6 +1249,7 @@ function ActionHub:RefreshPickerList()
                             ActionHub:ApplyPickedSpellRank(s, ActionHub.dragData.spellItem)
                         end
                         ActionHub:RefreshTab()
+                        ActionHub:FlashPreviewSlot(dropTarget.slotSide, dropTarget.slotIndex)
                         ActionHub:RefreshWidget()
                     end
                     ActionHub.dragData = nil
@@ -1221,6 +1264,25 @@ function ActionHub:RefreshPickerList()
         local rows = math.max(math.ceil(#items / cols), 1)
         child:SetHeight(rows * (btnSize + spacing) + 20)
         child:SetWidth(cols * (btnSize + spacing))
+
+        -- Opening a node scrolls its spell into view, once per node, so the
+        -- list does not jump back while the player scrolls it.
+        local nodeKey = tostring(dialog.slotSide) .. ":" .. tostring(dialog.slotIndex)
+        if selectedRow and dialog.spellScrolledFor ~= nodeKey and dialog.scroll and dialog.scroll.SetVerticalScroll then
+            dialog.spellScrolledFor = nodeKey
+            local scroll = dialog.scroll
+            local top = selectedRow * (btnSize + spacing)
+            C_Timer.After(0, function()
+                local view = scroll:GetHeight() or 0
+                local cur = scroll:GetVerticalScroll() or 0
+                if top < cur or top + btnSize > cur + view then
+                    local range = scroll.GetVerticalScrollRange and scroll:GetVerticalScrollRange() or top
+                    scroll:SetVerticalScroll(math.max(0, math.min(top - btnSize, range)))
+                end
+            end)
+        elseif not selectedRow then
+            dialog.spellScrolledFor = nodeKey
+        end
     elseif dialog.selectedType == "trigger" then
         -- Show Trigger Grid
         dialog.scroll:Show()
@@ -1310,6 +1372,7 @@ function ActionHub:RefreshPickerList()
                     slots[dialog.slotIndex].assignmentMode = nil
                 end
                 ActionHub:RefreshTab()
+                ActionHub:FlashPreviewSlot(dialog.slotSide, dialog.slotIndex)
                 ActionHub:RefreshPickerList()
             end)
 
@@ -1366,6 +1429,7 @@ function ActionHub:RefreshPickerList()
                             s.assignmentMode = nil
                         end
                         ActionHub:RefreshTab()
+                        ActionHub:FlashPreviewSlot(dropTarget.slotSide, dropTarget.slotIndex)
                         ActionHub:RefreshWidget()
                     end
                     ActionHub.dragData = nil
@@ -1458,6 +1522,7 @@ function ActionHub:RefreshPickerList()
                     slots[dialog.slotIndex].assignmentMode = nil
                 end
                 ActionHub:RefreshTab()
+                ActionHub:FlashPreviewSlot(dialog.slotSide, dialog.slotIndex)
                 ActionHub:RefreshPickerList()
             end)
 
@@ -1514,6 +1579,7 @@ function ActionHub:RefreshPickerList()
                             s.assignmentMode = nil
                         end
                         ActionHub:RefreshTab()
+                        ActionHub:FlashPreviewSlot(dropTarget.slotSide, dropTarget.slotIndex)
                         ActionHub:RefreshWidget()
                     end
                     ActionHub.dragData = nil
@@ -1651,6 +1717,7 @@ function ActionHub:RefreshPickerList()
                         slots[dialog.slotIndex].assignmentMode = nil
                     end
                     ActionHub:RefreshTab()
+                    ActionHub:FlashPreviewSlot(dialog.slotSide, dialog.slotIndex)
                     ActionHub:RefreshPickerList()
                 end)
 
@@ -1700,6 +1767,7 @@ function ActionHub:RefreshPickerList()
                                 slots[dropTarget.slotIndex].assignmentMode = nil
                             end
                             ActionHub:RefreshTab()
+                            ActionHub:FlashPreviewSlot(dropTarget.slotSide, dropTarget.slotIndex)
                             ActionHub:RefreshPickerList()
                         end
                         ActionHub.dragData = nil

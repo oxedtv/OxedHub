@@ -683,6 +683,371 @@ rankFrame:SetScript("OnEvent", function(_, event)
     end)
 end)
 
+-- ─────────────────────────────────────────────────────────────────────────
+-- Telling ranks and slots apart while filling a hub: rank lookups for
+-- tooltips and badges, the label that follows a dragged icon, the node under
+-- the cursor lit as the drop target, and a short flash on a node just filled.
+-- ─────────────────────────────────────────────────────────────────────────
+
+local rankLookupList, rankLookup = nil, nil
+
+-- The spell list entry for a spell id (rank, topRank, subtext), or nil.
+function ActionHub:GetSpellRankEntry(id)
+    id = tonumber(id)
+    local editor = OxedHub.OxedRingEditor
+    if not (id and editor and editor.GetPlayerSpellList) then return nil end
+    local list = editor:GetPlayerSpellList()
+    if not list then return nil end
+    if list ~= rankLookupList then
+        rankLookupList, rankLookup = list, {}
+        for _, s in ipairs(list) do
+            if s.id then rankLookup[s.id] = s end
+        end
+    end
+    return rankLookup[id]
+end
+
+-- "Rank 3 of 5" style text for a spell slot or list entry, or nil when the
+-- spell has no ranks to tell apart.
+function ActionHub:GetSpellRankText(id)
+    local e = self:GetSpellRankEntry(id)
+    if e and e.rank and e.topRank and e.topRank >= 2 then
+        return string.format(OxedHub.T("Rank %d of %d"), e.rank, e.topRank), e
+    end
+    return nil, e
+end
+
+-- The rank lines under a spell tooltip. slot may be nil (picker entries).
+function ActionHub:AddSpellRankLines(tooltip, id, slot)
+    local text, e = self:GetSpellRankText(id)
+    if not text then return end
+    tooltip:AddLine(" ")
+    tooltip:AddLine(text, 1, 0.82, 0)
+    local locked = slot and slot.rankLocked
+    if locked or (not slot and e.rank < e.topRank) then
+        tooltip:AddLine(OxedHub.T("This slot keeps this rank."), 1, 0.6, 0.2, true)
+    else
+        tooltip:AddLine(OxedHub.T("Highest rank you know: the slot moves up by itself when you learn the next one."), 0.4, 1, 0.4, true)
+    end
+end
+
+-- What a dragged thing is called, for the label above the icon.
+local function DragTitle(data)
+    if not data then return nil end
+    if data.type == "panel_slot" then
+        local slots = ActionHub:GetSlotsForSide(ActionHub:GetActiveHubDB(), data.sourceSlotSide)
+        local s = slots and slots[data.sourceSlotIndex]
+        if not s then return nil end
+        if s.type == "spell" then
+            return (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(s.id)) or s.label, s.id
+        end
+        return s.label
+    end
+    if data.type == "spell" then
+        return data.label or (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(data.id)), data.id
+    end
+    if type(data.label) == "string" and data.label ~= "" then return data.label end
+    if data.type == "toy" then
+        if type(data.id) == "number" and C_ToyBox and C_ToyBox.GetToyInfo then
+            local _, toyName = C_ToyBox.GetToyInfo(data.id)
+            if toyName then return toyName end
+        end
+        return data.id and tostring(data.id)
+    elseif data.type == "trigger" then
+        local trg = OxedHub.db and OxedHub.db.profile.triggers and OxedHub.db.profile.triggers[data.id]
+        return trg and trg.name or (data.id and tostring(data.id))
+    elseif data.type == "module" and ActionHub.DescribeModuleNode then
+        return (ActionHub:DescribeModuleNode(data.id))
+    end
+    return data.id and tostring(data.id)
+end
+
+-- The name shown for what a node already holds, or nil when it is empty.
+local function SlotName(s)
+    if not (s and s.type) then return nil end
+    if s.type == "spell" then
+        local name = (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(s.id)) or s.label
+        local rank = ActionHub:GetSpellRankText(s.id)
+        if name and rank then return name .. " (" .. rank .. ")" end
+        return name
+    end
+    if type(s.label) == "string" and s.label ~= "" then return s.label end
+    return tostring(s.id or s.type)
+end
+
+local function SetDropHover(btn, on)
+    if not btn then return end
+    if on and not btn.dropHover then
+        local t = btn:CreateTexture(nil, "OVERLAY", nil, 6)
+        t:SetTexture("Interface\\Buttons\\CheckButtonGlow")
+        t:SetBlendMode("ADD")
+        t:SetVertexColor(0.35, 1, 0.45, 1)
+        local pulse = t:CreateAnimationGroup()
+        pulse:SetLooping("BOUNCE")
+        local a = pulse:CreateAnimation("Alpha")
+        a:SetFromAlpha(1)
+        a:SetToAlpha(0.35)
+        a:SetDuration(0.35)
+        t.pulse = pulse
+        btn.dropHover = t
+    end
+    local t = btn.dropHover
+    if not t then return end
+    if on then
+        local size = (btn:GetWidth() or 40) * 1.45
+        t:ClearAllPoints()
+        t:SetPoint("CENTER", btn, "CENTER", 0, 0)
+        t:SetSize(size, size)
+        t:Show()
+        t.pulse:Play()
+    else
+        t.pulse:Stop()
+        t:Hide()
+    end
+end
+
+-- A Scale animation from one size to another. SetScaleFrom/To are not in
+-- every client; the older SetScale is relative, from the start size.
+local function ScaleFromTo(anim, from, to)
+    if anim.SetScaleFrom and anim.SetScaleTo then
+        anim:SetScaleFrom(from, from)
+        anim:SetScaleTo(to, to)
+    elseif anim.SetScale then
+        anim:SetScale(to / from, to / from)
+    end
+end
+
+-- The icon that follows the cursor while dragging into a hub. Built once,
+-- hidden; every drag in the picker shows it and sets its texture. Its label
+-- and the drop-target light run from a child frame, so they work whichever
+-- drag set the icon's own OnUpdate.
+local function BuildDragIcon()
+    local f = CreateFrame("Frame", nil, UIParent)
+    f:SetSize(34, 34)
+    f:SetFrameStrata("TOOLTIP")
+    f:Hide()
+    local t = f:CreateTexture(nil, "ARTWORK")
+    t:SetAllPoints()
+    t:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    f.tex = t
+
+    local border = f:CreateTexture(nil, "OVERLAY")
+    border:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+    border:SetBlendMode("ADD")
+    border:SetVertexColor(1, 0.82, 0, 1)
+    border:SetPoint("CENTER", f, "CENTER", 0, 0)
+    border:SetSize(62, 62)
+
+    -- A small pop as the icon is picked up.
+    local pop = f:CreateAnimationGroup()
+    local grow = pop:CreateAnimation("Scale")
+    ScaleFromTo(grow, 1.35, 1)
+    grow:SetDuration(0.15)
+    grow:SetSmoothing("OUT")
+    f:SetScript("OnShow", function() pop:Stop(); pop:Play() end)
+
+    local box = CreateFrame("Frame", nil, f, "BackdropTemplate")
+    box:SetPoint("BOTTOM", f, "TOP", 0, 6)
+    box:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 10,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    box:SetBackdropColor(0, 0, 0, 0.85)
+    box:SetBackdropBorderColor(1, 0.82, 0, 0.9)
+    local title = box:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    title:SetPoint("TOP", box, "TOP", 0, -6)
+    local sub = box:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    sub:SetPoint("TOP", title, "BOTTOM", 0, -2)
+    box.title, box.sub = title, sub
+    f.labelBox = box
+
+    local lastTarget, lastData
+    box:SetScript("OnUpdate", function(self)
+        local data = ActionHub.dragData
+        -- The node under the cursor, lit as the drop target.
+        local target
+        local tab = ActionHub.tab
+        if data and tab and tab.ringButtons and tab.IsVisible and tab:IsVisible() then
+            for _, rb in ipairs(tab.ringButtons) do
+                if rb and rb:IsVisible() and rb.isActionHubSlot and rb.slotIndex and MouseIsOver(rb) then
+                    target = rb
+                    break
+                end
+            end
+            if target and data.type == "panel_slot"
+                and target.slotIndex == data.sourceSlotIndex and target.slotSide == data.sourceSlotSide then
+                target = nil
+            end
+        end
+        if target == lastTarget and data == lastData then return end
+        if lastTarget ~= target then
+            SetDropHover(lastTarget, false)
+            SetDropHover(target, true)
+        end
+        lastTarget, lastData = target, data
+
+        if not data then
+            self:SetAlpha(0)
+            return
+        end
+        local name, spellID = DragTitle(data)
+        name = name or ""
+        local rank = spellID and ActionHub:GetSpellRankText(spellID)
+        self.title:SetText(rank and (name .. "  |cffffffff" .. rank .. "|r") or name)
+        local held = target and SlotName(target.slotData)
+        if target and held then
+            self.sub:SetText(string.format(OxedHub.T("Replaces: %s"), held))
+            self.sub:SetTextColor(1, 0.6, 0.2)
+        elseif target then
+            self.sub:SetText(OxedHub.T("Release to put it here"))
+            self.sub:SetTextColor(0.4, 1, 0.4)
+        else
+            self.sub:SetText(OxedHub.T("Drop it on a node"))
+            self.sub:SetTextColor(0.75, 0.75, 0.75)
+        end
+        local w = math.max(self.title:GetStringWidth() or 0, self.sub:GetStringWidth() or 0)
+        self:SetSize(math.min(w + 20, 320), 40)
+        self:SetAlpha(1)
+    end)
+    box:SetScript("OnHide", function(self)
+        SetDropHover(lastTarget, false)
+        lastTarget, lastData = nil, nil
+    end)
+    return f
+end
+
+-- Built at load, hidden, so every drag shares the one with the label.
+-- Inside pcall: this runs while the file loads, and an error here would take
+-- every file after it down. Without it the drags build a plain icon.
+if not ActionHub.dragIcon then
+    local ok, f = pcall(BuildDragIcon)
+    if ok and f then ActionHub.dragIcon = f end
+end
+
+-- The selection mark: a thick pulsing cyan frame, a colour no spell icon is
+-- made of, so it shows on yellow and gold icons where the gold glow vanished.
+-- With arrow, a small arrow bobs above it (the nodes in the preview).
+local SELECT_R, SELECT_G, SELECT_B = 0.25, 0.95, 1
+ActionHub.SELECT_COLOR = { SELECT_R, SELECT_G, SELECT_B }
+
+function ActionHub:SetSelectOutline(btn, on, arrow)
+    if not btn then return end
+    if not on then
+        if btn.selectOutline then btn.selectOutline:Hide() end
+        return
+    end
+    local o = btn.selectOutline
+    if not o then
+        o = CreateFrame("Frame", nil, btn)
+        o:SetFrameLevel(btn:GetFrameLevel() + 15)
+        local edges = {}
+        for i = 1, 4 do
+            local t = o:CreateTexture(nil, "OVERLAY", nil, 7)
+            t:SetColorTexture(SELECT_R, SELECT_G, SELECT_B, 1)
+            edges[i] = t
+        end
+        local w = 3
+        edges[1]:SetPoint("TOPLEFT", o, "TOPLEFT", 0, 0)
+        edges[1]:SetPoint("TOPRIGHT", o, "TOPRIGHT", 0, 0)
+        edges[1]:SetHeight(w)
+        edges[2]:SetPoint("BOTTOMLEFT", o, "BOTTOMLEFT", 0, 0)
+        edges[2]:SetPoint("BOTTOMRIGHT", o, "BOTTOMRIGHT", 0, 0)
+        edges[2]:SetHeight(w)
+        edges[3]:SetPoint("TOPLEFT", o, "TOPLEFT", 0, 0)
+        edges[3]:SetPoint("BOTTOMLEFT", o, "BOTTOMLEFT", 0, 0)
+        edges[3]:SetWidth(w)
+        edges[4]:SetPoint("TOPRIGHT", o, "TOPRIGHT", 0, 0)
+        edges[4]:SetPoint("BOTTOMRIGHT", o, "BOTTOMRIGHT", 0, 0)
+        edges[4]:SetWidth(w)
+
+        -- Soft cyan halo behind the frame.
+        local halo = o:CreateTexture(nil, "OVERLAY", nil, 6)
+        halo:SetTexture("Interface\\Buttons\\CheckButtonGlow")
+        halo:SetBlendMode("ADD")
+        halo:SetVertexColor(SELECT_R, SELECT_G, SELECT_B, 1)
+        halo:SetPoint("TOPLEFT", o, "TOPLEFT", -10, 10)
+        halo:SetPoint("BOTTOMRIGHT", o, "BOTTOMRIGHT", 10, -10)
+
+        -- The pulse is on the outline's own child frame, never on the button.
+        local pulse = o:CreateAnimationGroup()
+        pulse:SetLooping("BOUNCE")
+        local a = pulse:CreateAnimation("Alpha")
+        a:SetFromAlpha(1)
+        a:SetToAlpha(0.45)
+        a:SetDuration(0.6)
+        o.pulse = pulse
+
+        local arr = o:CreateTexture(nil, "OVERLAY", nil, 7)
+        arr:SetTexture("Interface\\Buttons\\Arrow-Down-Up")
+        arr:SetVertexColor(SELECT_R, SELECT_G, SELECT_B, 1)
+        arr:SetSize(20, 20)
+        arr:SetPoint("BOTTOM", o, "TOP", 0, 1)
+        local bob = arr:CreateAnimationGroup()
+        bob:SetLooping("BOUNCE")
+        local mv = bob:CreateAnimation("Translation")
+        mv:SetOffset(0, 5)
+        mv:SetDuration(0.45)
+        mv:SetSmoothing("IN_OUT")
+        arr.bob = bob
+        o.arrow = arr
+        btn.selectOutline = o
+    end
+    o:ClearAllPoints()
+    o:SetPoint("TOPLEFT", btn, "TOPLEFT", -3, 3)
+    o:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", 3, -3)
+    o:Show()
+    if not o.pulse:IsPlaying() then o.pulse:Play() end
+    if arrow then
+        o.arrow:Show()
+        if not o.arrow.bob:IsPlaying() then o.arrow.bob:Play() end
+    else
+        o.arrow.bob:Stop()
+        o.arrow:Hide()
+    end
+end
+
+-- A node just filled flashes and pops, so it is clear where the spell went.
+function ActionHub:FlashPreviewSlot(side, index)
+    local tab = self.tab
+    if not (tab and tab.ringButtons and side and index) then return end
+    for _, btn in ipairs(tab.ringButtons) do
+        if btn:IsShown() and btn.slotSide == side and btn.slotIndex == index then
+            if not btn.fillFlash then
+                local t = btn:CreateTexture(nil, "OVERLAY", nil, 7)
+                t:SetTexture("Interface\\Buttons\\CheckButtonGlow")
+                t:SetBlendMode("ADD")
+                t:SetVertexColor(1, 0.9, 0.4, 1)
+                t:SetAlpha(0)
+                local g = t:CreateAnimationGroup()
+                local a1 = g:CreateAnimation("Alpha")
+                a1:SetFromAlpha(0); a1:SetToAlpha(1); a1:SetDuration(0.08); a1:SetOrder(1)
+                local a2 = g:CreateAnimation("Alpha")
+                a2:SetFromAlpha(1); a2:SetToAlpha(0); a2:SetDuration(0.45); a2:SetOrder(2)
+                g:SetScript("OnFinished", function() t:SetAlpha(0) end)
+                t.anim = g
+                btn.fillFlash = t
+            end
+            if btn.icon and not btn.iconPop then
+                local g = btn.icon:CreateAnimationGroup()
+                local s1 = g:CreateAnimation("Scale")
+                ScaleFromTo(s1, 1, 1.25); s1:SetDuration(0.1); s1:SetOrder(1)
+                local s2 = g:CreateAnimation("Scale")
+                ScaleFromTo(s2, 1.25, 1); s2:SetDuration(0.18); s2:SetOrder(2)
+                btn.iconPop = g
+            end
+            local size = (btn:GetWidth() or 40) * 1.5
+            btn.fillFlash:ClearAllPoints()
+            btn.fillFlash:SetPoint("CENTER", btn, "CENTER", 0, 0)
+            btn.fillFlash:SetSize(size, size)
+            btn.fillFlash.anim:Stop(); btn.fillFlash.anim:Play()
+            if btn.iconPop then btn.iconPop:Stop(); btn.iconPop:Play() end
+            return
+        end
+    end
+end
+
 -- Handed to the ActionHub files loaded after this one.
 Private.ApplyAssignmentBackdrop = ApplyAssignmentBackdrop
 Private.CreateDefaultHubData = CreateDefaultHubData

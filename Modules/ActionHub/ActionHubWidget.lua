@@ -2061,6 +2061,8 @@ function ActionHub:EndPreviewAssignmentDrag(btn)
     self:RefreshPickerList()
     self:RefreshWidget()
     self:RefreshTab()
+    self:FlashPreviewSlot(dropTarget.slotSide, dropTarget.slotIndex)
+    self:FlashPreviewSlot(dragData.sourceSlotSide, dragData.sourceSlotIndex)
 end
 
 -- ── On-screen widget shift-drag (works for ALL node types) ──────────────────
@@ -2871,6 +2873,8 @@ function ActionHub:RefreshWidgetForHub(hubIndex)
             if (slot and slot.type) or showEmpty then
                 btn:Show()
                 RenderSlot(slot, btn)
+                -- Weapon spells show the weapon in hand and light while running.
+                ActionHub:ApplyWeaponSpellState(btn, slot)
             else
                 btn:Hide()
                 if not InCombatLockdown() then

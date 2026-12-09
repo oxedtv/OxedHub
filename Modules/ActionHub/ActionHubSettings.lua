@@ -855,11 +855,79 @@ function ActionHub:CreateTab(contentArea)
                 end
                 if tab.UpdateGridText then tab.UpdateGridText() end
             end
-            self:SetText(ActionHub.pickerDialog.moveNodeMode and (L["AH_MOVING"] or "Moving") or (L["AH_MOVE"] or "Move"))
+            if tab.SetMoveBtnState then tab.SetMoveBtnState(ActionHub.pickerDialog.moveNodeMode) end
             ActionHub:RefreshTab()
         end
     end)
     tab.moveBtn = moveBtn
+
+    -- While moving, the button reads "Stop" in white with a bright red frame
+    -- that pulses, so the way out of move mode stands out from the other
+    -- buttons. The pulse is on a child frame, never on the button itself.
+    local stopMark = CreateFrame("Frame", nil, moveBtn)
+    stopMark:SetPoint("TOPLEFT", moveBtn, "TOPLEFT", -3, 3)
+    stopMark:SetPoint("BOTTOMRIGHT", moveBtn, "BOTTOMRIGHT", 3, -3)
+    stopMark:SetFrameLevel(moveBtn:GetFrameLevel() + 5)
+    stopMark:Hide()
+    local stopFill = stopMark:CreateTexture(nil, "OVERLAY", nil, 6)
+    stopFill:SetPoint("TOPLEFT", stopMark, "TOPLEFT", 3, -3)
+    stopFill:SetPoint("BOTTOMRIGHT", stopMark, "BOTTOMRIGHT", -3, 3)
+    stopFill:SetColorTexture(1, 0.1, 0.05, 0.35)
+    stopFill:SetBlendMode("ADD")
+    for i = 1, 4 do
+        local e = stopMark:CreateTexture(nil, "OVERLAY", nil, 7)
+        e:SetColorTexture(1, 0.15, 0.1, 1)
+        if i <= 2 then
+            e:SetPoint(i == 1 and "TOPLEFT" or "BOTTOMLEFT", stopMark, i == 1 and "TOPLEFT" or "BOTTOMLEFT", 0, 0)
+            e:SetPoint(i == 1 and "TOPRIGHT" or "BOTTOMRIGHT", stopMark, i == 1 and "TOPRIGHT" or "BOTTOMRIGHT", 0, 0)
+            e:SetHeight(2)
+        else
+            e:SetPoint(i == 3 and "TOPLEFT" or "TOPRIGHT", stopMark, i == 3 and "TOPLEFT" or "TOPRIGHT", 0, 0)
+            e:SetPoint(i == 3 and "BOTTOMLEFT" or "BOTTOMRIGHT", stopMark, i == 3 and "BOTTOMLEFT" or "BOTTOMRIGHT", 0, 0)
+            e:SetWidth(2)
+        end
+    end
+    local stopPulse = stopMark:CreateAnimationGroup()
+    stopPulse:SetLooping("BOUNCE")
+    local stopAlpha = stopPulse:CreateAnimation("Alpha")
+    stopAlpha:SetFromAlpha(1)
+    stopAlpha:SetToAlpha(0.35)
+    stopAlpha:SetDuration(0.55)
+
+    tab.SetMoveBtnState = function(active)
+        local fs = moveBtn:GetFontString()
+        if active then
+            moveBtn:SetText(OxedHub.T("Stop"))
+            if fs then fs:SetTextColor(1, 1, 1) end
+            stopMark:Show()
+            if not stopPulse:IsPlaying() then stopPulse:Play() end
+        else
+            moveBtn:SetText(L["AH_MOVE"] or "Move")
+            if fs then
+                if moveBtn:IsEnabled() then
+                    fs:SetTextColor(1, 0.82, 0)
+                else
+                    fs:SetTextColor(0.5, 0.5, 0.5)
+                end
+            end
+            stopPulse:Stop()
+            stopMark:Hide()
+        end
+        moveBtn.isStopState = active and true or false
+    end
+
+    moveBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        if self.isStopState then
+            GameTooltip:SetText(OxedHub.T("Stop moving nodes"), 1, 0.3, 0.2)
+            GameTooltip:AddLine(OxedHub.T("Click to leave move mode and keep the new positions."), 1, 1, 1, true)
+        else
+            GameTooltip:SetText(L["AH_MOVE"] or "Move")
+            GameTooltip:AddLine(OxedHub.T("Select a node first, then click to drag nodes around."), 1, 1, 1, true)
+        end
+        GameTooltip:Show()
+    end)
+    moveBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     -- Minimize: hide the addon window and drag nodes directly on screen.
     -- Only visible while Move mode is active.
@@ -1261,11 +1329,27 @@ function ActionHub:RefreshTab()
         glow:Hide()
         btn.glow = glow
 
+        -- Forever: which rank a spell node holds, gold for the highest.
+        local rankBadge = btn:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+        rankBadge:SetDrawLayer("OVERLAY", 7)
+        rankBadge:SetShadowOffset(1, -1)
+        rankBadge:SetShadowColor(0, 0, 0, 1)
+        rankBadge:Hide()
+        btn.rankBadge = rankBadge
+
         btn:SetScript("OnEnter", function(self)
             local s = self.slotData
             if s and s.type and ActionHub:GetActiveHubDB().showTooltip ~= false then
-                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-                if s.type == "toy" then
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                if s.type == "spell" then
+                    local id = tonumber(s.id)
+                    if not (id and pcall(GameTooltip.SetSpellByID, GameTooltip, id)) then
+                        GameTooltip:SetText(tostring(s.label or s.id))
+                    end
+                    ActionHub:AddSpellRankLines(GameTooltip, id, s)
+                elseif s.type == "macro" then
+                    GameTooltip:SetText(string.format(OxedHub.T("Macro: %s"), tostring(s.label or s.id)))
+                elseif s.type == "toy" then
                     if GetToyAssignmentMode(s) == "direct" then
                         local toyName = GetDirectToyDisplay(s.id)
                         GameTooltip:SetText(string.format(L["TOOLTIP_TOY_FORMAT"] or "Toy: %s", tostring(toyName or s.id)))
@@ -1374,6 +1458,7 @@ function ActionHub:RefreshTab()
             ClearCursor()
             ActionHub:RefreshWidget()
             ActionHub:RefreshTab()
+            ActionHub:FlashPreviewSlot(self.slotSide, self.slotIndex)
         end)
         btn:SetScript("OnDragStart", function(self)
             if ActionHub:IsPreviewMoveModeActiveForButton(self) then
@@ -1546,7 +1631,7 @@ function ActionHub:RefreshTab()
                     btn.icon:Show()
                 elseif slot.type == "spell" then
                     local info = C_Spell and C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(slot.id)
-                    btn.icon:SetTexture((info and info.iconID) or slot.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+                    btn.icon:SetTexture(ActionHub:GetWeaponSpellIcon(slot) or (info and info.iconID) or slot.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
                     btn.icon:Show()
                 elseif slot.type == "macro" then
                     btn.icon:SetTexture(slot.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
@@ -1577,7 +1662,30 @@ function ActionHub:RefreshTab()
             ApplyReadyGlow(btn, false)
             -- Show the same keybind label as the on-screen widget nodes.
             UpdateBindingLabel(btn, slot, size, style)
-            
+
+            local rankEntry = nil
+            if slot and slot.type == "spell" then
+                local _, e = ActionHub:GetSpellRankText(slot.id)
+                rankEntry = e
+            end
+            if rankEntry and rankEntry.rank and rankEntry.topRank and rankEntry.topRank >= 2 then
+                btn.rankBadge:ClearAllPoints()
+                if style == "ring" then
+                    btn.rankBadge:SetPoint("BOTTOM", btn, "BOTTOM", 0, 6)
+                else
+                    btn.rankBadge:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -2, 2)
+                end
+                btn.rankBadge:SetText(tostring(rankEntry.rank))
+                if rankEntry.rank >= rankEntry.topRank then
+                    btn.rankBadge:SetTextColor(1, 0.82, 0)
+                else
+                    btn.rankBadge:SetTextColor(1, 0.6, 0.2)
+                end
+                btn.rankBadge:Show()
+            else
+                btn.rankBadge:Hide()
+            end
+
             local dialog = self.pickerDialog
             local isSelected = dialog and dialog:IsShown() and dialog.slotIndex == i and dialog.slotSide == sideKey
             local isGroup = dialog and dialog.groupSelection and dialog.groupSelection[sideKey .. "_" .. i]
@@ -1589,6 +1697,9 @@ function ActionHub:RefreshTab()
             else
                 SetNodeSelected(btn, false, style)
             end
+            -- The gold selection vanishes on yellow icons: mark the node
+            -- being filled with the cyan frame and arrow as well.
+            ActionHub:SetSelectOutline(btn, isSelected and not isGroup, true)
             
             local handler = btn:GetScript("OnLeave")
             if handler then handler(btn) end
@@ -1630,11 +1741,19 @@ function ActionHub:RefreshTab()
     if tab.moveBtn then
         if dialog and dialog:IsShown() and dialog.slotIndex then
             tab.moveBtn:Enable()
-            tab.moveBtn:SetText(moveModeActive and (L["AH_MOVING"] or "Moving") or (L["AH_MOVE"] or "Move"))
+            if tab.SetMoveBtnState then
+                tab.SetMoveBtnState(moveModeActive)
+            else
+                tab.moveBtn:SetText(moveModeActive and (L["AH_MOVING"] or "Moving") or (L["AH_MOVE"] or "Move"))
+            end
         else
             tab.moveBtn:Disable()
             if dialog then dialog.moveNodeMode = false end
-            tab.moveBtn:SetText(L["AH_MOVE"] or "Move")
+            if tab.SetMoveBtnState then
+                tab.SetMoveBtnState(false)
+            else
+                tab.moveBtn:SetText(L["AH_MOVE"] or "Move")
+            end
         end
     end
     if tab.minimizeBtn then

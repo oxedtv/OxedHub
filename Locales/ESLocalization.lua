@@ -1082,3 +1082,24 @@ L["Quality of Life: a Player History tab. A player's tooltip shows the year they
 L["Quality of Life: the Healthstones tab shows only on warlocks. Everyone else still tells their warlock how many Healthstones they carry."] = "Calidad de vida: la pestaña Piedras de salud solo aparece en los brujos. Los demás siguen diciendo a su brujo cuántas Piedras de salud llevan."
 L["•  Call Me Back: the taskbar icon flashes when you are needed."] = "•  Llámame de vuelta: el icono de la barra de tareas parpadea cuando te necesitan."
 L["•  Player History: player since, M+ rating and raid in tooltips."] = "•  Historial del jugador: desde cuándo juega, puntuación M+ y banda en la información."
+
+-- ActionHub: telling ranks and nodes apart while filling a hub
+L["Rank %d of %d"] = "Rango %d de %d"
+L["This slot keeps this rank."] = "La casilla conserva este rango."
+L["Replaces: %s"] = "Sustituye: %s"
+L["Release to put it here"] = "Suelta para ponerlo aquí"
+L["Drop it on a node"] = "Suéltalo sobre una casilla"
+L["Macro: %s"] = "Macro: %s"
+L["In this node now."] = "Ahora está en esta casilla."
+L["Click to put it in the selected node, or drag it onto any node."] = "Haz clic para ponerlo en la casilla elegida, o arrástralo a cualquier casilla."
+L["Stop"] = "Detener"
+L["Stop moving nodes"] = "Dejar de mover casillas"
+L["Click to leave move mode and keep the new positions."] = "Haz clic para salir del modo mover y conservar las nuevas posiciones."
+L["Select a node first, then click to drag nodes around."] = "Elige primero una casilla y luego haz clic para arrastrar las casillas."
+
+-- Release 2.4.99
+L["ActionHub: the node you are filling and its spell in the list are marked with a pulsing cyan frame, easy to see even on yellow icons. Nodes show the rank they hold, tooltips open above, and a dragged spell carries its name and rank and lights the node it will land on."] = "ActionHub: la casilla que estás llenando y su hechizo en la lista llevan un marco cian que late, fácil de ver incluso en iconos amarillos. Las casillas muestran su rango, la información se abre arriba y un hechizo arrastrado lleva su nombre y rango e ilumina la casilla donde caerá."
+L["ActionHub: Auto Shot, Shoot, Throw and Attack nodes show the weapon in your hand, and light up like the game's bars while they are running."] = "ActionHub: las casillas de Disparo automático, Disparar, Lanzar y Atacar muestran el arma que llevas y se iluminan mientras están activas, como en las barras del juego."
+L["ActionHub: while moving nodes the button reads Stop and glows red, so the way out of move mode is clear."] = "ActionHub: al mover casillas el botón dice Detener y brilla en rojo, para que se vea cómo salir del modo mover."
+L["•  ActionHub: clear selection, ranks on nodes, drag labels."] = "•  ActionHub: selección clara, rangos en casillas, nombres al arrastrar."
+L["•  ActionHub: Auto Shot shows your weapon and lights up."] = "•  ActionHub: Disparo automático muestra tu arma y se ilumina."
