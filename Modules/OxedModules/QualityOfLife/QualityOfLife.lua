@@ -20,6 +20,10 @@
 --     summons and resurrections.
 --   * Healthstones (Healthstones.lua, its own tab): for a warlock, a list of
 --     who in the group has a Healthstone; for everyone, telling the warlock.
+--   * Call Me Back (CallBack.lua, its own tab): the taskbar icon flashes when
+--     a wait is over or something needs you while you are alt-tabbed away.
+--   * Player History (PlayerHistory.lua, its own tab): player since, Mythic+
+--     rating, newest Cutting Edge / Ahead of the Curve in player tooltips.
 --
 -- ⚠ Notes for whoever edits this next:
 --   * Handy Lockpick puts a SecureActionButton over the bag slot while the
@@ -94,6 +98,39 @@ local DEFAULTS = {
     ssReadySound = false,  -- a sound when the spell is ready again
     ssTarget     = "",     -- the pinned player ("" = your target)
     -- ssPoint / ssRelative / ssX / ssY are written when the panel is moved.
+    -- Call Me Back (CallBack.lua). Off until switched on; the reasons under
+    -- it are the ones most players want once it is.
+    callBack      = false,  -- flash the taskbar icon when needed
+    cbFlash       = "until", -- "until" (you come back), "brief" or "off"
+    cbSoundMode   = "away", -- "off", "away" (only while Away) or "always"
+    cbSound       = "",     -- an OxedHub sound; empty plays the game's alarm clock
+    cbChat        = false,  -- a chat line saying why
+    cbIdleMinutes = 20,     -- the idle warning, minutes after Away began
+    cbFood     = true,
+    cbMana     = false,
+    cbFlight   = true,
+    cbLoading  = false,
+    cbCorpse   = true,
+    cbCrafting = true,
+    cbFollow   = false,
+    cbCamp     = true,
+    cbOffers   = true,
+    cbReady    = true,
+    cbTrade    = true,
+    cbDuel     = false,
+    cbGuild    = false,
+    cbBags     = true,
+    cbIdle     = true,
+    -- Player History (PlayerHistory.lua).
+    playerHistory = false,  -- lines in player tooltips
+    phShift  = false,       -- only while Shift is held
+    phBlank  = true,        -- an empty line above them
+    phSince  = true,
+    phMythic = true,
+    phRaid   = true,
+    phPoints = false,
+    -- phCache (name-realm -> what was read) is a table, made in History:Apply.
+    -- It names players: never list it in shareTables.
     -- learnPoint / learnX / learnY are written when the learn button is moved.
     -- secretsChain (furthest step of in-order chains, per character) is a
     -- table and is made in Secrets:Start.
@@ -666,6 +703,14 @@ local function Apply()
     if soul then
         if running then soul:Start(settings) else soul:Stop() end
     end
+    local callBack = OxedHub.QoLCallBack
+    if callBack then
+        if running then callBack:Start(settings) else callBack:Stop() end
+    end
+    local history = OxedHub.QoLPlayerHistory
+    if history then
+        if running then history:Start(settings) else history:Stop() end
+    end
 end
 
 local function Start()
@@ -684,6 +729,8 @@ local function Stop()
     if OxedHub.QoLSocial then OxedHub.QoLSocial:Stop() end
     if OxedHub.QoLHealthstones then OxedHub.QoLHealthstones:Stop() end
     if OxedHub.QoLSoulstone then OxedHub.QoLSoulstone:Stop() end
+    if OxedHub.QoLCallBack then OxedHub.QoLCallBack:Stop() end
+    if OxedHub.QoLPlayerHistory then OxedHub.QoLPlayerHistory:Stop() end
 end
 
 -- ── Options ─────────────────────────────────────────────────────────────────
@@ -732,8 +779,12 @@ local TABS = {
       intro = "Things done for you: skipping cinematics, hiding red errors, opening boxes, the combat log and your keystone." },
     { key = "social",     name = "Social Guard",
       intro = "Duels, group invites, summons and resurrections answered for you." },
-    { key = "healthstones", name = "Healthstones",
+    { key = "healthstones", name = "Healthstones", class = "WARLOCK",
       intro = "For warlocks: who in your group has a Healthstone, and a Soulstone panel. For everyone: telling your warlock whether you carry one." },
+    { key = "callback",   name = "Call Me Back",
+      intro = "Alt-tab away while you eat, fly or wait: the game's taskbar icon flashes when it is time to come back." },
+    { key = "history",    name = "Player History",
+      intro = "A player's history in their tooltip: player since, Mythic+ rating, newest raid achievement and achievement points." },
     { key = "secrets",    name = "Secrets",
       intro = "A checklist of secret mounts, pets, toys and puzzles that ticks itself off." },
 }
@@ -941,6 +992,19 @@ local function BuildSecrets(w, page)
     right:AddNote("/oxsecrets opens the list too.")
 end
 
+-- The player's class file name ("WARLOCK"), or nil when it cannot be read.
+local function PlayerClass()
+    local ok, _, classFile = pcall(UnitClass, "player")
+    return ok and Plain(classFile) or nil
+end
+
+-- A tab with a class is only for that class (Healthstones: warlocks). The
+-- parts behind it keep running for everyone: telling the warlock how many
+-- Healthstones you carry still needs no tab.
+local function TabShown(tab)
+    return not tab.class or PlayerClass() == tab.class
+end
+
 local function ShowOptions(tabKey)
     local API = OxedHub.ModuleAPI
     if not API or not settings then return end
@@ -958,6 +1022,7 @@ local function ShowOptions(tabKey)
         w.tabs = {}
         local previous
         for _, tab in ipairs(TABS) do
+          if TabShown(tab) then
             local button, isTab = NewTab(strip)
             button:SetText(L[tab.name])
             if isTab and PanelTemplates_TabResize then
@@ -975,6 +1040,7 @@ local function ShowOptions(tabKey)
             local key = tab.key
             button:SetScript("OnClick", function() ShowTab(w, key) end)
             w.tabs[#w.tabs + 1] = { key = key, button = button, page = NewPage(w, tab) }
+          end
         end
 
         for _, tab in ipairs(w.tabs) do
@@ -987,6 +1053,10 @@ local function ShowOptions(tabKey)
             elseif tab.key == "healthstones" then
                 if OxedHub.QoLHealthstones then OxedHub.QoLHealthstones:Build(tab.page.left, tab.page.right, settings) end
                 if OxedHub.QoLSoulstone then OxedHub.QoLSoulstone:Build(tab.page.left, tab.page.right, settings) end
+            elseif tab.key == "callback" then
+                if OxedHub.QoLCallBack then OxedHub.QoLCallBack:Build(tab.page.left, tab.page.right, settings) end
+            elseif tab.key == "history" then
+                if OxedHub.QoLPlayerHistory then OxedHub.QoLPlayerHistory:Build(tab.page.left, tab.page.right, settings) end
             elseif tab.key == "secrets" then
                 BuildSecrets(w, tab.page)
             end
@@ -1001,7 +1071,14 @@ local function ShowOptions(tabKey)
 
         w:HookScript("OnShow", UpdateStatus)
     end
-    ShowTab(optionsWindow, tabKey or optionsWindow.current or "general")
+    -- A tab this character does not have (Healthstones for a non-warlock)
+    -- opens General instead.
+    local want = tabKey or optionsWindow.current or "general"
+    local exists = false
+    for _, tab in ipairs(optionsWindow.tabs) do
+        if tab.key == want then exists = true end
+    end
+    ShowTab(optionsWindow, exists and want or "general")
     UpdateStatus()
     optionsWindow:Show()
 end
@@ -1036,17 +1113,19 @@ loginFrame:SetScript("OnEvent", function(self)
     OxedHub.ModuleAPI:Register({
         id       = "qualityoflife",
         name     = "Quality of Life",
-        version  = "1.8.0",
+        version  = "1.9.0",
         added    = 20261128,
-        updated  = 20261208,    -- Healthstones
+        updated  = 20261209,    -- Call Me Back, Player History
         author   = "Oxed",
         category = "items",
         keywords = { "quality of life", "qol", "map", "ping", "arrow", "way", "waypoint", "timer", "coordinates", "talking head", "zone text", "toast", "lockpick", "pick lock", "lockbox", "rogue", "mechagnome",
                      "secrets", "secret", "checklist", "hidden mount", "puzzle",
                      "cinematic", "skip", "error", "not enough rage", "open", "container", "unwrap", "combat log", "keystone", "font",
                      "social guard", "duel", "decline", "invite", "accept", "summon", "resurrect", "res", "stranger",
-                     "healthstone", "warlock", "soulwell", "lock", "soulstone", "ss", "hs" },
-        desc     = "Lockpicking, map ping, secrets, cinematic skip, keystone, Social Guard, Healthstones and Soulstone.",
+                     "healthstone", "warlock", "soulwell", "lock", "soulstone", "ss", "hs",
+                     "call me back", "tabback", "alt-tab", "alt tab", "taskbar", "flash", "afk", "idle", "logout", "drink", "flight landed", "ready check",
+                     "player history", "player since", "account age", "mythic+ rating", "rio", "score", "cutting edge", "ahead of the curve", "aotc", "achievement points" },
+        desc     = "Lockpicking, map ping, secrets, automation, Social Guard, Healthstones, Call Me Back, Player History.",
         icon     = "Interface\\Icons\\INV_Misc_Lockbox_1",
         defaults = DEFAULTS,
         OnOptionsShow = function() ShowOptions() end,

@@ -70,6 +70,14 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.4.98",
+        lines = {
+            { "NEW", "Quality of Life: a Call Me Back tab. Alt-tab away while you eat, fly or wait, and the game's taskbar icon flashes when it is time to come back: food and drink done, flight landed, corpse reached, crafting done, summon or resurrection, ready check, trade, bags full, an idle logout warning and more, each its own switch. A sound can play too, always or only while you are Away.", "both" },
+            { "NEW", "Quality of Life: a Player History tab. A player's tooltip shows the year they started playing, their Mythic+ rating and best timed key, and whether they have the newest Cutting Edge or Ahead of the Curve. It is read live when you hover them, and remembered for next time.", "midnight" },
+            { "CHANGED", "Quality of Life: the Healthstones tab shows only on warlocks. Everyone else still tells their warlock how many Healthstones they carry.", "both" },
+        },
+    },
+    {
         version = "2.4.97",
         lines = {
             { "CHANGED", "Auto Queue: Ctrl+click the LFG Eye to lock or unlock its position.", "both" },

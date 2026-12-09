@@ -1488,12 +1488,12 @@ function UI:CreateDashboardTab()
     end)
 
     -- ───────────────────────────────────────────────────────────────
-    -- CARD 1: RELEASE NOTES (RELEASE 2.4.97)
+    -- CARD 1: RELEASE NOTES (RELEASE 2.4.98)
     -- ───────────────────────────────────────────────────────────────
     local relTitle = card1:CreateFontString(nil, "OVERLAY", "QuestFont_Shadow_Huge")
     relTitle:SetPoint("TOP", card1, "TOP", 0, -12)
     relTitle:SetTextColor(1, 0.82, 0, 1)
-    relTitle:SetText(L["RELEASE_TITLE"] or "Release 2.4.97")
+    relTitle:SetText(L["RELEASE_TITLE"] or "Release 2.4.98")
     local rName, rHeight, rFlags = relTitle:GetFont()
     if rName then relTitle:SetFont(OxedHub:GetFont(rName), rHeight * 1.1, rFlags) end
 
@@ -1575,10 +1575,9 @@ function UI:CreateDashboardTab()
     -- describing features that shipped many versions ago -- so an update
     -- looked like nothing had changed. Keep it to what is actually new.
     local relLines = {
+        L["•  Call Me Back: the taskbar icon flashes when you are needed."],
+        L["•  Player History: player since, M+ rating and raid in tooltips."],
         L["•  Warlocks: who has a Healthstone, and a Soulstone panel."],
-        L["•  Chat Filter: ignore notes in tooltips, ignore for 1, 7 or 30 days."],
-        L["•  Mail: address book tabs for alts, friends and guild, with notes."],
-        L["•  Mail: names suggested as you type, and Copy to ticked."],
         L["•  Sounds and animations live in their own two packs."],
         L["•  Grab either pack from CurseForge:"],
     }
