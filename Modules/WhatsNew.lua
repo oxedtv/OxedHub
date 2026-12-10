@@ -70,6 +70,13 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.4.100",
+        lines = {
+            { "NEW", "Quality of Life: a Target Range tab. A number you place on the screen shows how far away your target is, coloured by what you can do from there: blue in melee, green within reach of your spells, yellow at the edge of it, grey past it. Optionally your focus under it and the unit under the mouse beside the pointer.", "both" },
+            { "NEW", "Target Range: number size, zone name size, outline, background, opacity and every zone colour are yours to set, so it can look the way you want.", "both" },
+        },
+    },
+    {
         version = "2.4.99",
         lines = {
             { "CHANGED", "ActionHub: the node you are filling and its spell in the list are marked with a pulsing cyan frame, easy to see even on yellow icons. Nodes show the rank they hold, tooltips open above, and a dragged spell carries its name and rank and lights the node it will land on.", "both" },

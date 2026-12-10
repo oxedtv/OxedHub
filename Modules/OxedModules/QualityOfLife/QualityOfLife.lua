@@ -24,6 +24,8 @@
 --     a wait is over or something needs you while you are alt-tabbed away.
 --   * Player History (PlayerHistory.lua, its own tab): player since, Mythic+
 --     rating, newest Cutting Edge / Ahead of the Curve in player tooltips.
+--   * Target Range (Range.lua, its own tab): how far away your target is, on
+--     a number coloured melee / in range / out of range.
 --
 -- ⚠ Notes for whoever edits this next:
 --   * Handy Lockpick puts a SecureActionButton over the bag slot while the
@@ -129,6 +131,27 @@ local DEFAULTS = {
     phMythic = true,
     phRaid   = true,
     phPoints = false,
+    -- Target Range (Range.lua).
+    targetRange  = false,   -- the number on screen
+    trStyle      = "range", -- "range" (8-10 yd), "max" (10 yd) or "mid" (9 yd)
+    trBadge      = true,    -- the zone name under the number
+    trScale      = 100,     -- percent
+    trLocked     = false,   -- unlocked: shown with no target, can be dragged
+    trCombatOnly = false,
+    trFriendly   = true,    -- friendly targets too
+    trHideFar    = false,   -- hide while out of range
+    trFocus      = false,   -- the focus under the target
+    trMouseover  = false,   -- the unit under the mouse, beside the pointer
+    trShowUnit   = true,    -- "yd" / "m" after the number
+    trFontSize   = 24,
+    trBadgeSize  = 11,      -- the zone name and the focus line
+    trCursorSize = 15,      -- the number beside the pointer
+    trOutline    = "outline", -- "outline", "thick" or "none"
+    trBgAlpha    = 0,       -- percent; 0 = no background
+    trOpacity    = 100,     -- percent
+    trEdge       = true,    -- the last 5 yd of your reach in its own colour
+    -- trColours (zone -> {r,g,b}) is a table, made in Range.lua's EnsureColours.
+    -- trPoint / trRelative / trX / trY are written when the number is moved.
     -- phCache (name-realm -> what was read) is a table, made in History:Apply.
     -- It names players: never list it in shareTables.
     -- learnPoint / learnX / learnY are written when the learn button is moved.
@@ -711,6 +734,10 @@ local function Apply()
     if history then
         if running then history:Start(settings) else history:Stop() end
     end
+    local range = OxedHub.QoLRange
+    if range then
+        if running then range:Start(settings) else range:Stop() end
+    end
 end
 
 local function Start()
@@ -731,6 +758,7 @@ local function Stop()
     if OxedHub.QoLSoulstone then OxedHub.QoLSoulstone:Stop() end
     if OxedHub.QoLCallBack then OxedHub.QoLCallBack:Stop() end
     if OxedHub.QoLPlayerHistory then OxedHub.QoLPlayerHistory:Stop() end
+    if OxedHub.QoLRange then OxedHub.QoLRange:Stop() end
 end
 
 -- ── Options ─────────────────────────────────────────────────────────────────
@@ -785,6 +813,8 @@ local TABS = {
       intro = "Alt-tab away while you eat, fly or wait: the game's taskbar icon flashes when it is time to come back." },
     { key = "history",    name = "Player History",
       intro = "A player's history in their tooltip: player since, Mythic+ rating, newest raid achievement and achievement points." },
+    { key = "range",      name = "Target Range",
+      intro = "How far away your target is, on a number coloured by what you can do from there." },
     { key = "secrets",    name = "Secrets",
       intro = "A checklist of secret mounts, pets, toys and puzzles that ticks itself off." },
 }
@@ -1043,6 +1073,16 @@ local function ShowOptions(tabKey)
           end
         end
 
+        -- A row wider than the window (more tabs, longer translations) gets
+        -- less padding in each tab.
+        local rowWidth, room = 0, (w:GetWidth() or 0) - 32
+        for _, tab in ipairs(w.tabs) do rowWidth = rowWidth + (tab.button:GetWidth() or 0) + 2 end
+        if room > 0 and rowWidth > room and PanelTemplates_TabResize then
+            for _, tab in ipairs(w.tabs) do
+                if tab.button.isTab then pcall(PanelTemplates_TabResize, tab.button, 2, nil, 60) end
+            end
+        end
+
         for _, tab in ipairs(w.tabs) do
             if tab.key == "general" then
                 BuildGeneral(w, tab.page)
@@ -1057,6 +1097,8 @@ local function ShowOptions(tabKey)
                 if OxedHub.QoLCallBack then OxedHub.QoLCallBack:Build(tab.page.left, tab.page.right, settings) end
             elseif tab.key == "history" then
                 if OxedHub.QoLPlayerHistory then OxedHub.QoLPlayerHistory:Build(tab.page.left, tab.page.right, settings) end
+            elseif tab.key == "range" then
+                if OxedHub.QoLRange then OxedHub.QoLRange:Build(tab.page.left, tab.page.right, settings) end
             elseif tab.key == "secrets" then
                 BuildSecrets(w, tab.page)
             end
@@ -1113,9 +1155,9 @@ loginFrame:SetScript("OnEvent", function(self)
     OxedHub.ModuleAPI:Register({
         id       = "qualityoflife",
         name     = "Quality of Life",
-        version  = "1.9.0",
+        version  = "1.10.0",
         added    = 20261128,
-        updated  = 20261209,    -- Call Me Back, Player History
+        updated  = 20261210,    -- Target Range
         author   = "Oxed",
         category = "items",
         keywords = { "quality of life", "qol", "map", "ping", "arrow", "way", "waypoint", "timer", "coordinates", "talking head", "zone text", "toast", "lockpick", "pick lock", "lockbox", "rogue", "mechagnome",
@@ -1124,7 +1166,8 @@ loginFrame:SetScript("OnEvent", function(self)
                      "social guard", "duel", "decline", "invite", "accept", "summon", "resurrect", "res", "stranger",
                      "healthstone", "warlock", "soulwell", "lock", "soulstone", "ss", "hs",
                      "call me back", "tabback", "alt-tab", "alt tab", "taskbar", "flash", "afk", "idle", "logout", "drink", "flight landed", "ready check",
-                     "player history", "player since", "account age", "mythic+ rating", "rio", "score", "cutting edge", "ahead of the curve", "aotc", "achievement points" },
+                     "player history", "player since", "account age", "mythic+ rating", "rio", "score", "cutting edge", "ahead of the curve", "aotc", "achievement points",
+                     "target range", "range", "distance", "yards", "yd", "how far", "melee range", "range check", "goodrange" },
         desc     = "Lockpicking, map ping, secrets, automation, Social Guard, Healthstones, Call Me Back, Player History.",
         icon     = "Interface\\Icons\\INV_Misc_Lockbox_1",
         defaults = DEFAULTS,

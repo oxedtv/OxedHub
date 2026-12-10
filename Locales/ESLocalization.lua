@@ -1103,3 +1103,9 @@ L["ActionHub: Auto Shot, Shoot, Throw and Attack nodes show the weapon in your h
 L["ActionHub: while moving nodes the button reads Stop and glows red, so the way out of move mode is clear."] = "ActionHub: al mover casillas el botón dice Detener y brilla en rojo, para que se vea cómo salir del modo mover."
 L["•  ActionHub: clear selection, ranks on nodes, drag labels."] = "•  ActionHub: selección clara, rangos en casillas, nombres al arrastrar."
 L["•  ActionHub: Auto Shot shows your weapon and lights up."] = "•  ActionHub: Disparo automático muestra tu arma y se ilumina."
+
+-- Release 2.4.100
+L["Quality of Life: a Target Range tab. A number you place on the screen shows how far away your target is, coloured by what you can do from there: blue in melee, green within reach of your spells, yellow at the edge of it, grey past it. Optionally your focus under it and the unit under the mouse beside the pointer."] = "Calidad de vida: una pestaña Distancia al objetivo. Un número que colocas en pantalla muestra a qué distancia está tu objetivo, coloreado según lo que puedes hacer desde ahí: azul cuerpo a cuerpo, verde al alcance de tus hechizos, amarillo en el borde, gris más allá. Opcionalmente tu foco debajo y la unidad bajo el ratón junto al puntero."
+L["Target Range: number size, zone name size, outline, background, opacity and every zone colour are yours to set, so it can look the way you want."] = "Distancia al objetivo: el tamaño del número y de la zona, el contorno, el fondo, la opacidad y el color de cada zona se pueden ajustar a tu gusto."
+L["•  Target Range: how far your target is, coloured by zone."] = "•  Distancia al objetivo: a qué distancia está, con color por zona."
+L["Target Range"] = "Distancia al objetivo"
