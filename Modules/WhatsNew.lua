@@ -70,6 +70,14 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.5.1",
+        lines = {
+            { "NEW", "Mount Spy, a new module: target a mounted player and a chat line links their mount and says whether you have it; their tooltip shows it too. A window (/oxmountspy) shows the mount turning, where it comes from, and buttons to summon yours, open it in the Mount Journal or link it, with every mount seen lately below.", "midnight" },
+            { "NEW", "Target Marker: icons above players' nameplates. Their class, or their role while they are in your group, own icons for friends and guild, pets if you want, a ring in the class colour, round or square. Works with the target marker itself off (/oxtarget icons).", "both" },
+            { "FIXED", "Target Range: in combat the distance to an enemy moves in small steps again, not only at 5, 30 and 40 yards. Friendly targets still use your spells only in a fight.", "both" },
+        },
+    },
+    {
         version = "2.4.100",
         lines = {
             { "NEW", "Quality of Life: a Target Range tab. A number you place on the screen shows how far away your target is, coloured by what you can do from there: blue in melee, green within reach of your spells, yellow at the edge of it, grey past it. Optionally your focus under it and the unit under the mouse beside the pointer.", "both" },

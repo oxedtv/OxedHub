@@ -1488,12 +1488,12 @@ function UI:CreateDashboardTab()
     end)
 
     -- ───────────────────────────────────────────────────────────────
-    -- CARD 1: RELEASE NOTES (RELEASE 2.4.100)
+    -- CARD 1: RELEASE NOTES (RELEASE 2.5.1)
     -- ───────────────────────────────────────────────────────────────
     local relTitle = card1:CreateFontString(nil, "OVERLAY", "QuestFont_Shadow_Huge")
     relTitle:SetPoint("TOP", card1, "TOP", 0, -12)
     relTitle:SetTextColor(1, 0.82, 0, 1)
-    relTitle:SetText(L["RELEASE_TITLE"] or "Release 2.4.100")
+    relTitle:SetText(L["RELEASE_TITLE"] or "Release 2.5.1")
     local rName, rHeight, rFlags = relTitle:GetFont()
     if rName then relTitle:SetFont(OxedHub:GetFont(rName), rHeight * 1.1, rFlags) end
 
@@ -1575,9 +1575,9 @@ function UI:CreateDashboardTab()
     -- describing features that shipped many versions ago -- so an update
     -- looked like nothing had changed. Keep it to what is actually new.
     local relLines = {
+        L["•  Mount Spy: which mount a player rides and if you have it."],
+        L["•  Target Marker: class and role icons on nameplates."],
         L["•  Target Range: how far your target is, coloured by zone."],
-        L["•  ActionHub: clear selection, ranks on nodes, drag labels."],
-        L["•  ActionHub: Auto Shot shows your weapon and lights up."],
         L["•  Sounds and animations live in their own two packs."],
         L["•  Grab either pack from CurseForge:"],
     }

@@ -1334,6 +1334,9 @@ do
     end
 end
 
+-- Shared with Mount Spy, so its window has the same page.
+OxedHub.PaperLook = Look
+
 local TOP_EXTRA, PAPER_TOP = 52, 84
 
 local function ShowTooltip(self)

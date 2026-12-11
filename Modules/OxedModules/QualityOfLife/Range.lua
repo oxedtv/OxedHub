@@ -15,9 +15,11 @@
 -- Stop / Build.
 --
 -- ⚠ Notes for whoever edits this next:
---   * Items and CheckInteractDistance are asked only out of combat:
---     IsItemInRange is protected in combat, even inside pcall. In a fight only
---     spells answer, so the steps are wider there.
+--   * Items and CheckInteractDistance are protected in combat for FRIENDLY
+--     units (ADDON_ACTION_BLOCKED, even inside pcall), not for enemies. In a
+--     fight they are asked only about a unit UnitCanAttack plainly says is an
+--     enemy; a friend, or an answer that came back secret, gets spells only.
+--     Without them in a fight the number barely moved: only 5 / 30 / 40 yd.
 --   * Spell range, UnitExists, UnitCanAttack and UnitIsUnit can all come back
 --     secret in a fight: every read goes through Plain / Known, and "cannot
 --     tell" keeps what is on screen.
@@ -336,8 +338,9 @@ end
 
 -- lo: the largest step the unit is out of (0 if none),
 -- hi: the smallest step it is in (nil past every step).
-local function Measure(unit, hostile)
-    local calm = not InCombatLockdown()
+-- sure: UnitCanAttack said "enemy" in a plain value just now.
+local function Measure(unit, hostile, sure)
+    local calm = not InCombatLockdown() or (hostile and sure)
     local lo, hi = 0, nil
     for _, step in ipairs(steps) do
         local v = Check(step, unit, hostile, calm)
@@ -378,9 +381,10 @@ local function Read(unit)
     if not exists then return false end
     if Known(UnitIsUnit, unit, "player") then return false end
     local hostile = Known(UnitCanAttack, "player", unit)
+    local sure = hostile == true
     if hostile == nil then hostile = m.hostile ~= false else m.hostile = hostile end
     if not hostile and not settings.trFriendly then return false end
-    local lo, hi = Measure(unit, hostile)
+    local lo, hi = Measure(unit, hostile, sure)
     m.lo, m.hi, m.zone = lo, hi, Zone(lo, hi, hostile)
     m.text = RangeText(lo, hi)
     return true
@@ -683,5 +687,5 @@ function Range:Build(left, right, config)
         "The last 5 yards of your reach, so you see you are about to step out of it.", Changed)
     right:AddColour(settings.trColours, "edge", "Edge of range", Changed)
     right:AddColour(settings.trColours, "far", "Out of range", Changed)
-    right:AddNote("The game tells addons only whether something is in range, not how far, so the number is a step between two ranges. In combat only your spells can be asked, so the steps are wider.")
+    right:AddNote("The game tells addons only whether something is in range, not how far, so the number is a step between two ranges. In combat a friendly target can be asked only with your spells, so its steps are wider.")
 end

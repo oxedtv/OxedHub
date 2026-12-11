@@ -2,7 +2,7 @@
 ## Title: Oxed Hub
 ## Notes: Unified interface for sounds, animations, emotes, chat messages, and toys based on in-game events
 ## Author: https://customwowaddon.com/
-## Version: 2.4.100
+## Version: 2.5.1
 ## SavedVariables: OxedHubDB, OxMythicLooterDB
 ## SavedVariablesPerCharacter: OxMythicLooterCharDB
 ## OptionalDeps: OxedHub_MemePack, OxedHub_GamingPack, OxedHub_CustomMedia
@@ -224,10 +224,12 @@ Modules\OxedModules\Currencies\Currencies.lua
 Modules\OxedModules\FrameMover\FrameMover.lua
 Modules\OxedModules\KeepWindowsOpen\KeepWindowsOpen.lua
 Modules\OxedModules\GameEvents\GameEvents.lua
+Modules\OxedModules\TargetMarker\PlateIcons.lua
 Modules\OxedModules\TargetMarker\TargetMarker.lua
 Modules\OxedModules\LevelingFinds\LevelingFindsData.lua
 Modules\OxedModules\LevelingFinds\LevelingFindsRewards.lua
 Modules\OxedModules\LevelingFinds\LevelingFinds.lua
+Modules\OxedModules\MountSpy\MountSpy.lua
 Modules\OxedModules\DungeonGuide\ForeverGuide.lua
 Modules\OxedModules\DungeonGuide\ForeverLoot.lua
 Modules\OxedModules\DungeonGuide\DungeonGuide.lua

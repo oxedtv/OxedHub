@@ -339,6 +339,11 @@ addon calls them in combat, **even inside `pcall`**: pcall stops the error,
 not the blocked-action report. ActionHub's range tint asks only while
 `InCombatLockdown()` is false. Spell range (`C_Spell.IsSpellInRange`) is fine.
 
+The block is for **friendly** units (CheckInteractDistance too). On a unit
+`UnitCanAttack` plainly calls an enemy both still work in combat, and Quality of
+Life's Target Range needs them there: with spells alone its number hardly moved
+in a fight. Never guess "enemy" from a secret answer.
+
 ### C_UnitAuras.AddAuraSound is refused for addons
 
 Every call so far has raised ADDON_ACTION_BLOCKED, in or out of combat. It

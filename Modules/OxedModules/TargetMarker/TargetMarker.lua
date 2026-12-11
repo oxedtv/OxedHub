@@ -33,6 +33,22 @@ local DEFAULTS = {
     combatOnly    = false,
     sound         = "None",
     minimapButton = true,
+    markerOn      = true,    -- the marker on your target (off: only the nameplate icons)
+    -- Icons on nameplates (PlateIcons.lua). Off until switched on.
+    piEnabled     = false,
+    piEnemies     = true,
+    piFriendly    = true,
+    piRoles       = true,    -- role instead of class for your group
+    piRelations   = true,    -- own icons for friends and guild
+    piPets        = false,
+    piPvPOnly     = false,
+    piShape       = "circle",
+    piRing        = true,    -- ring in the class colour
+    piBackground  = false,
+    piSize        = 22,
+    piOffsetY     = 6,
+    piOffsetX     = 0,
+    piOpacity     = 100,
     -- colour and fightColour are tables, made in BindSettings
 }
 
@@ -339,6 +355,7 @@ local function TargetIsEnemy()
 end
 
 local function ShouldShow()
+    if settings.markerOn == false then return false end
     if settings.combatOnly and not inCombat then return false end
     if settings.enemiesOnly and TargetIsEnemy() == false then return false end
     return true
@@ -400,6 +417,20 @@ local function ShowOptions()
         optionsWindow = w
         local function Redraw() Update() end
 
+        -- The nameplate icons have a window of their own.
+        local iconsButton = CreateFrame("Button", nil, w, "UIPanelButtonTemplate")
+        iconsButton:SetSize(220, 22)
+        iconsButton:SetPoint("TOPLEFT", w, "TOPLEFT", 22, w.cursorY - 4)
+        iconsButton:SetText(L["Icons on nameplates..."])
+        iconsButton:SetScript("OnClick", function()
+            local icons = OxedHub.TargetMarkerPlateIcons
+            if icons then icons:ShowOptions(settings) end
+        end)
+        if OxedHub.UI and OxedHub.UI.ApplyRedButtonStyle then OxedHub.UI:ApplyRedButtonStyle(iconsButton) end
+        w.cursorY = w.cursorY - 32
+
+        w:AddCheckbox(settings, "markerOn", "Marker on your target",
+            "Off: only the icons on nameplates, if those are on.", Redraw)
         w:AddChoice(settings, "style", "Style", {
             { value = "arrow",     text = "Arrow above" },
             { value = "stack",     text = "Three arrows above" },
@@ -474,6 +505,11 @@ end
 SLASH_OXEDHUBTARGETMARKER1 = "/oxtarget"
 SlashCmdList.OXEDHUBTARGETMARKER = function(msg)
     msg = (msg or ""):lower():match("^%s*(.-)%s*$")
+    if msg == "icons" then
+        local icons = OxedHub.TargetMarkerPlateIcons
+        if icons then icons:ShowOptions(settings) end
+        return
+    end
     if msg ~= "debug" then return ShowOptions() end
     -- Why there is or is not a marker right now.
     local okPlate, plate = pcall(C_NamePlate.GetNamePlateForUnit, "target")
@@ -511,11 +547,12 @@ loginFrame:SetScript("OnEvent", function(self)
     OxedHub.ModuleAPI:Register({
         id       = "targetmarker",
         name     = "Target Marker",
-        version  = "1.0.0",
-        updated  = 20261102.95,
+        version  = "1.1.0",
+        updated  = 20261211,    -- icons on nameplates
         author   = "Oxed",
         category = "combat",
-        keywords = { "target", "indicator", "marker", "arrow", "nameplate", "highlight", "glow", "crosshair" },
+        keywords = { "target", "indicator", "marker", "arrow", "nameplate", "highlight", "glow", "crosshair",
+                     "class icon", "role icon", "spec", "friend", "guild", "pet", "minimarkers", "nameplate icons", "healer", "tank" },
         -- Clipped at about 100 characters on the card; detail goes in Options.
         desc     = "A marker on your target's nameplate: arrows, glow, box, crosshair and more. /oxtarget",
         icon     = "Interface\\Icons\\Ability_Hunter_SniperShot",
@@ -532,6 +569,8 @@ loginFrame:SetScript("OnEvent", function(self)
             if icon then icon:Apply(true) end
             for _, event in ipairs(EVENTS) do events:RegisterEvent(event) end
             Update()
+            local icons = OxedHub.TargetMarkerPlateIcons
+            if icons then icons:Start(cfg) end
         end,
 
         OnDisable = function()
@@ -539,6 +578,8 @@ loginFrame:SetScript("OnEvent", function(self)
             if minimapIcon then minimapIcon:Apply(false) end
             events:UnregisterAllEvents()
             HideMarker()
+            local icons = OxedHub.TargetMarkerPlateIcons
+            if icons then icons:Stop() end
         end,
     })
 end)
