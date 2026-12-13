@@ -13,7 +13,11 @@
 --     right-click opens a menu to pick. As raid leader, the crown toggles
 --     "everyone is an assistant".
 --   * Item level (equipped / overall) and a spec button to switch spec.
---   * All three pieces can be dragged into place and locked (/oxpf move).
+--   * A gear icon in the row: Gear Swap's window (sets, specs, every slot's
+--     swaps from your bags). It works with the Gear Swap module off.
+--   * How many enemies target you, as a badge by the portrait (Targeted
+--     By's scanner, OxedHub.TargetCount; works with that module off too).
+--   * Every piece can be dragged into place and locked (/oxpf move).
 --
 -- Idea from WoWTools' Plus_UnitFrame (MIT, husandro); written for OxedHub.
 --
@@ -45,6 +49,8 @@ local DEFAULTS = {
     assistToggle = true,
     itemLevel    = true,   -- "equipped / overall" item level
     specButton   = true,   -- your spec, click to switch
+    gearButton   = true,   -- Gear Swap's icon in the row
+    targetedCount = true,  -- how many enemies target you, by the portrait
 }
 
 local settings
@@ -237,7 +243,7 @@ end
 -- Left-click does the quick thing, right-click opens a menu to pick.
 
 local row, dungeonButton, raidButton, lootButton, pvpButton, keyButton, assistButton
-local ilvlFrame, specButton
+local ilvlFrame, specButton, gearButton, countBadge
 local pieces = {}   -- key -> { frame, point, rel, relPoint, x, y }
 local moving = false
 
@@ -534,6 +540,42 @@ local function UpdateSpec()
     specButton:SetShown(Active("specButton") and NumSpecs() > 0)
 end
 
+-- ── Gear Swap and the enemies on you ────────────────────────────────────────
+
+local function UpdateGear()
+    if not gearButton then return end
+    local gs = OxedHub.GearSwap
+    if gs then
+        local ok, icon = pcall(gs.IconTexture)
+        gearButton.icon:SetTexture(ok and icon or "Interface\\Icons\\INV_Misc_Gear_01")
+        gearButton.waiting:SetShown(gs.HasQueue and gs.HasQueue() or false)
+    end
+    gearButton:SetShown(Active("gearButton") and gs ~= nil)
+end
+
+-- The badge's own visibility is alpha (it changes in a fight); Show / Hide
+-- follows the switch and waits for the end of a fight like the rest.
+local function PaintCount()
+    if not countBadge or moving then return end
+    local tc = OxedHub.TargetCount
+    countBadge:SetCount(tc and tc:Get("player") or 0)
+end
+
+local countHeld = false
+local function SyncCount()
+    local tc = OxedHub.TargetCount
+    if not tc then return end
+    local want = Active("targetedCount") and countBadge ~= nil
+    if want and not countHeld then
+        countHeld = true
+        tc:Acquire("playerframe", function(add) add("player") end, PaintCount)
+    elseif not want and countHeld then
+        countHeld = false
+        tc:Release("playerframe")
+        if countBadge then countBadge:SetCount(0) end
+    end
+end
+
 local function SetSpec(index)
     if InCombatLockdown() then return end
     if C_SpecializationInfo and C_SpecializationInfo.SetSpecialization then
@@ -546,7 +588,7 @@ end
 local function LayoutRow()
     if not row then return end
     local prev, width = nil, 0
-    for _, b in ipairs({ dungeonButton, raidButton, lootButton, pvpButton, keyButton }) do
+    for _, b in ipairs({ dungeonButton, raidButton, lootButton, pvpButton, keyButton, gearButton }) do
         b:ClearAllPoints()
         if b:IsShown() then
             if prev then b:SetPoint("LEFT", prev, "RIGHT", 2, 0) else b:SetPoint("LEFT", row, "LEFT") end
@@ -649,6 +691,38 @@ local function BuildButtons(c)
         if PVEFrame_ToggleFrame then PVEFrame_ToggleFrame("ChallengesFrame") end
     end)
 
+    gearButton = MakeButton("OxedHubPlayerFrameGear", row)
+    gearButton.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    gearButton.border = gearButton:CreateTexture(nil, "OVERLAY")
+    gearButton.border:SetPoint("TOPLEFT", -1, 1)
+    gearButton.border:SetPoint("BOTTOMRIGHT", 1, -1)
+    gearButton.border:SetAtlas("UI-HUD-ActionBar-IconFrame")
+    gearButton.waiting = gearButton:CreateTexture(nil, "OVERLAY", nil, 2)
+    gearButton.waiting:SetSize(10, 10)
+    gearButton.waiting:SetPoint("TOPRIGHT", 3, 3)
+    gearButton.waiting:SetTexture("Interface\\Icons\\INV_Misc_PocketWatch_01")
+    gearButton.waiting:Hide()
+    function gearButton:Tip(t)
+        t:SetText(OxedHub.T("Gear Swap"))
+        local gs = OxedHub.GearSwap
+        local ok, _, setName = false, nil, nil
+        if gs then ok, _, setName = pcall(gs.IconTexture) end
+        if ok and setName then t:AddLine((L["Wearing: %s"]):format(setName), 0.3, 1, 0.3) end
+        t:AddLine(" ")
+        t:AddLine(L["Click: sets, specs and slots."], 0.6, 0.6, 0.6)
+    end
+    gearButton:SetScript("OnClick", function(self)
+        GameTooltip:Hide()
+        if OxedHub.GearSwap then OxedHub.GearSwap:Toggle(self) end
+    end)
+
+    -- Your own count, on UIParent and named so PetBattleHide finds it.
+    if OxedHub.TargetCount then
+        countBadge = OxedHub.TargetCount:CreateBadge(UIParent, 22, "OxedHubPlayerFrameTargeted")
+        countBadge:SetFrameStrata("MEDIUM")
+        countBadge:SetFrameLevel((PlayerFrame:GetFrameLevel() or 1) + 22)
+    end
+
     -- Over the crown itself: only shown to a raid leader.
     assistButton = MakeButton("OxedHubPlayerFrameAssist", UIParent)
     assistButton:SetFrameStrata("HIGH")
@@ -721,8 +795,12 @@ local function BuildButtons(c)
     AddPiece("row", row, L["Buttons"], "BOTTOMLEFT", portrait, "TOPLEFT", -14, -4)
     AddPiece("ilvl", ilvlFrame, L["Item level"], "RIGHT", portrait, "LEFT", -2, -14)
     AddPiece("spec", specButton, L["Spec"], "TOPRIGHT", ilvlFrame, "BOTTOMRIGHT", -16, -4)
+    if countBadge then
+        AddPiece("count", countBadge, L["Enemies on you"], "CENTER", portrait, "TOPRIGHT", -6, -6)
+    end
 
-    for _, b in ipairs({ row, dungeonButton, raidButton, lootButton, pvpButton, keyButton, assistButton, ilvlFrame, specButton }) do b:Hide() end
+    for _, b in ipairs({ row, dungeonButton, raidButton, lootButton, pvpButton, keyButton, gearButton, assistButton, ilvlFrame, specButton }) do b:Hide() end
+    if countBadge then countBadge:Hide() end
 end
 
 local function UpdateButtons()
@@ -734,8 +812,14 @@ local function UpdateButtons()
     UpdateAssist()
     UpdateItemLevel()
     UpdateSpec()
+    UpdateGear()
     LayoutRow()
     row:SetShown(Active() and true or false)
+    if countBadge then
+        countBadge:SetShown(Active("targetedCount") and true or false)
+        PaintCount()
+    end
+    SyncCount()
 end
 
 local function SetMoving(on)
@@ -749,6 +833,7 @@ local function SetMoving(on)
         if moving then frame:Show() end
         frame.mover:SetShown(moving)
     end
+    if moving and countBadge then countBadge:SetCount(3, true) end
     if not moving then UpdateButtons() end
     return moving
 end
@@ -790,9 +875,10 @@ local function Undo()
     RestoreAll()
     if combatGlow then combatGlow:Hide() end
     if PlayerFrame_UpdateGroupIndicator then pcall(PlayerFrame_UpdateGroupIndicator) end
-    for _, b in ipairs({ row, dungeonButton, raidButton, lootButton, pvpButton, keyButton, assistButton, ilvlFrame, specButton }) do
+    for _, b in ipairs({ row, dungeonButton, raidButton, lootButton, pvpButton, keyButton, gearButton, assistButton, ilvlFrame, specButton, countBadge }) do
         if b then b:Hide() end
     end
+    SyncCount()
 end
 
 -- Blizzard's own updates rewrite some of these; hooked once, each does
@@ -846,6 +932,7 @@ local EVENTS = {
     "PARTY_LEADER_CHANGED", "PLAYER_FLAGS_CHANGED", "WAR_MODE_STATUS_UPDATE", "PLAYER_UPDATE_RESTING",
     "PLAYER_EQUIPMENT_CHANGED", "PLAYER_AVG_ITEM_LEVEL_UPDATE", "BAG_UPDATE_DELAYED",
     "MYTHIC_PLUS_CURRENT_AFFIX_UPDATE", "WEEKLY_REWARDS_UPDATE",
+    "EQUIPMENT_SETS_CHANGED", "EQUIPMENT_SWAP_FINISHED",
 }
 
 local function Start()
@@ -858,6 +945,10 @@ end
 local function Stop()
     watcher:UnregisterAllEvents()
     Undo()
+    if countHeld and OxedHub.TargetCount then
+        countHeld = false
+        OxedHub.TargetCount:Release("playerframe")
+    end
     -- Undo waits for the fight to end; keep the one event it needs.
     if pending then watcher:RegisterEvent("PLAYER_REGEN_ENABLED") end
 end
@@ -868,7 +959,7 @@ local function ShowOptions()
     local API = OxedHub.ModuleAPI
     if not API or not settings then return end
     if not optionsWindow then
-        local o = API:CreateOptionsWindow("Player Frame", 470, 640)
+        local o = API:CreateOptionsWindow("Player Frame", 470, 690)
         local function Re() Apply() end
         o:AddCheckbox(settings, "tidyCorner", "Smaller play-time, PvP and honour badges", nil, Re)
         o:AddCheckbox(settings, "combatIcon", "Red combat swords with a glow, left of your name", nil, Re)
@@ -885,6 +976,10 @@ local function ShowOptions()
         o:AddCheckbox(settings, "itemLevel", "Item level, equipped and overall", nil, Re)
         o:AddCheckbox(settings, "specButton", "Specialization button", nil, Re)
         o:AddCheckbox(settings, "assistToggle", "Raid leader: click the crown for everyone is an assistant", nil, Re)
+        o:AddCheckbox(settings, "gearButton", "Gear Swap icon: sets, specs and slot swaps",
+            "Opens Gear Swap's window, even with that module switched off.", Re)
+        o:AddCheckbox(settings, "targetedCount", "How many enemies target you, by the portrait",
+            "Counted from enemy nameplates. Gold, orange, red as it grows (colours set in Targeted By).", Re)
 
         local move = CreateFrame("Button", nil, o, "UIPanelButtonTemplate")
         move:SetSize(130, 22)
@@ -908,7 +1003,7 @@ local function ShowOptions()
         end
         o.cursorY = o.cursorY - 32
 
-        o:AddModuleLinks("Other players' frames:", { "unitframes" })
+        o:AddModuleLinks("Related:", { "unitframes", "gearswap", "targetedby" })
         o:AddNote("Move Pieces: drag the blue covers, right-click one to put it back, Lock when done. /oxpf move does the same. Changes wait until the end of a fight.")
         optionsWindow = o
     end
@@ -961,11 +1056,11 @@ loginFrame:SetScript("OnEvent", function(self)
     OxedHub.ModuleAPI:Register({
         id       = "playerframe",
         name     = "Player Frame",
-        version  = "1.1.1",
-        updated  = 20261101.3,  -- War Mode button opens talents (switching is refused to addons), secret anchors
+        version  = "1.2.0",
+        updated  = 20261213,  -- Gear Swap icon in the row, enemies-on-you badge by the portrait
         author   = "Oxed",
         category = "character",
-        keywords = { "player", "unit", "frame", "portrait", "loot", "spec", "difficulty", "mythic", "assist", "class", "war mode", "item level" },
+        keywords = { "player", "unit", "frame", "portrait", "loot", "spec", "difficulty", "mythic", "assist", "class", "war mode", "item level", "gear", "swap", "targeted", "enemies" },
         desc     = "Tidier player frame: difficulty, loot spec, War Mode, key, item level and spec buttons.",
         icon     = "Interface\\Icons\\Achievement_Character_Human_Male",
 

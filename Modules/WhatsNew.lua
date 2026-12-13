@@ -70,6 +70,15 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.5.2",
+        lines = {
+            { "NEW", "Gear Swap, a new module: a gear icon opens a window with your equipment sets, your specs and every gear slot. Each slot shows how many things in your bags fit it; click one to wear it, right-click a ring or trinket to wear it in the other slot. Anything picked in combat goes on when the fight ends. /oxgear", "both" },
+            { "NEW", "Targeted By, a new module: how many enemies target each member on party and raid frames, gold to orange to red. A sound when many enemies are on you, and in PvP a note when an enemy player targets you.", "both" },
+            { "CHANGED", "Player Frame: a Gear Swap icon in the row over your portrait, and a badge by the portrait with how many enemies target you. Both can be moved and switched off.", "both" },
+            { "CHANGED", "Module cards: Gear Swap, Targeted By and Mount Spy show a short scene of what they do.", "both" },
+        },
+    },
+    {
         version = "2.5.1",
         lines = {
             { "NEW", "Mount Spy, a new module: target a mounted player and a chat line links their mount and says whether you have it; their tooltip shows it too. A window (/oxmountspy) shows the mount turning, where it comes from, and buttons to summon yours, open it in the Mount Journal or link it, with every mount seen lately below.", "midnight" },
