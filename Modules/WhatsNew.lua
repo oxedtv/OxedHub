@@ -70,6 +70,13 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.5.3",
+        lines = {
+            { "NEW", "Pet Watch, a new module: icons on screen when your pet is missing, dead, left on Passive, low on health or under crowd control, each with its own sound. For hunters, warlocks, Unholy death knights and Frost mages; builds without a pet are left alone. /oxpet", "both" },
+            { "FIXED", "Gear Swap and Targeted By: their options windows open again instead of stopping with an error.", "both" },
+        },
+    },
+    {
         version = "2.5.2",
         lines = {
             { "NEW", "Gear Swap, a new module: a gear icon opens a window with your equipment sets, your specs and every gear slot. Each slot shows how many things in your bags fit it; click one to wear it, right-click a ring or trinket to wear it in the other slot. Anything picked in combat goes on when the fight ends. /oxgear", "both" },

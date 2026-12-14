@@ -1124,3 +1124,8 @@ L["Player Frame: a Gear Swap icon in the row over your portrait, and a badge by 
 L["Module cards: Gear Swap, Targeted By and Mount Spy show a short scene of what they do."] = "Tarjetas de módulos: Cambio de equipo, Objetivo de y Espía de monturas muestran una escena corta de lo que hacen."
 L["•  Gear Swap: sets, specs and every slot from one icon."] = "•  Cambio de equipo: conjuntos, especializaciones y ranuras desde un icono."
 L["•  Targeted By: enemies on each of you, on group frames."] = "•  Objetivo de: enemigos sobre cada uno, en los marcos de grupo."
+
+-- Release 2.5.3
+L["Pet Watch, a new module: icons on screen when your pet is missing, dead, left on Passive, low on health or under crowd control, each with its own sound. For hunters, warlocks, Unholy death knights and Frost mages; builds without a pet are left alone. /oxpet"] = "Vigía de mascota, un módulo nuevo: iconos en pantalla cuando tu mascota falta, ha muerto, está en Pasivo, tiene poca salud o sufre control de masas, cada uno con su sonido. Para cazadores, brujos, caballeros de la Muerte Profanos y magos de Escarcha; no molesta a las configuraciones sin mascota. /oxpet"
+L["Gear Swap and Targeted By: their options windows open again instead of stopping with an error."] = "Cambio de equipo y Objetivo de: sus ventanas de opciones vuelven a abrirse en lugar de detenerse con un error."
+L["•  Pet Watch: warns when your pet is missing, dead or hurt."] = "•  Vigía de mascota: avisa si tu mascota falta, muere o está herida."
