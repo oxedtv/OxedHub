@@ -821,7 +821,7 @@ L["ANIM_PLAY"] = "Запуск"
 L["ANIM_STOP"] = "Стоп"
 L["ANIM_SAVE"] = "Сохранить анимацию"
 
-L["RELEASE_TITLE"] = "Релиз 2.5.3"
+L["RELEASE_TITLE"] = "Релиз 2.5.4"
 L["RELEASE_SUBTITLE"] = "Что нового в этом обновлении"
 L["ANIM_CUSTOM_TITLE"] = "Собственные анимации"
 L["ANIM_CUSTOM_DESC"] = "Управляйте своей библиотекой анимаций здесь. Используйте кнопку Добавить анимацию для настройки кастомных спрайт-листов."
@@ -7284,3 +7284,7 @@ L["Icons on screen, also in a fight"] = "Значки на экране, в то
 L["Pet Watch, a new module: icons on screen when your pet is missing, dead, left on Passive, low on health or under crowd control, each with its own sound. For hunters, warlocks, Unholy death knights and Frost mages; builds without a pet are left alone. /oxpet"] = "Присмотр за питомцем, новый модуль: значки на экране, когда питомца нет, он погиб, оставлен в пассивном режиме, ранен или под контролем, у каждого свой звук. Для охотников, чернокнижников, рыцарей смерти «Нечестивость» и магов льда; сборки без питомца не тревожит. /oxpet"
 L["Gear Swap and Targeted By: their options windows open again instead of stopping with an error."] = "Смена экипировки и «Кто в цели»: окна настроек снова открываются, а не останавливаются с ошибкой."
 L["•  Pet Watch: warns when your pet is missing, dead or hurt."] = "•  Присмотр за питомцем: питомца нет, он погиб или ранен."
+
+-- Release 2.5.4
+L["Feast of Winter Veil: the OxedHub window is dressed for the holiday from December 15 to January 2, with garlands, icicles, presents and a hat for the dragon. It can be switched off in Settings or with /oxdecor off."] = "Зимний Покров: с 15 декабря по 2 января окно OxedHub украшено к празднику: гирлянды, сосульки, подарки и шапка для дракона. Отключается в настройках или командой /oxdecor off."
+L["•  Winter Veil: the window is dressed for the holiday."] = "•  Зимний Покров: окно украшено к празднику."

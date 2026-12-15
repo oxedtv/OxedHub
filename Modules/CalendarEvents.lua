@@ -103,6 +103,43 @@ Events.EVENTS = {
               layer = "ARTWORK", level = 1, behind = true },
         },
     },
+    {
+        key    = "winterveil",
+        name   = "Feast of Winter Veil",
+        holiday = { 141 },   -- the game calendar's holiday id
+        folder = "WinterVeil",
+        from   = { month = 12, day = 15 },
+        to     = { month = 1,  day = 2 },
+        guide  = "https://www.wowhead.com/event=141/feast-of-winter-veil",
+        caption = { target = "window", point = "BOTTOM", relPoint = "BOTTOM", x = 100, y = 11 },
+        -- Everything hangs on the window, the sidebar's pieces too: the raised
+        -- frame over the sidebar would sit above the module options windows.
+        pieces = {
+            -- One garland along the top of the panel in three parts, its ends
+            -- hanging down the panel's two sides. All at the same scale.
+            { file = "topleft",  target = "window", w = 384, h = 206,
+              point = "TOPLEFT", relPoint = "TOPLEFT", x = 198, y = -20 },
+            { file = "bells",    target = "window", w = 173, h = 68,
+              point = "TOPLEFT", relPoint = "TOPLEFT", x = 597, y = -18 },
+            { file = "topright", target = "window", w = 600, h = 206,
+              point = "TOPRIGHT", relPoint = "TOPRIGHT", x = 11, y = -22 },
+
+            -- Presents in the snow, in the two bottom corners of the panel.
+            { file = "botleft",  target = "window", w = 142, h = 111,
+              point = "BOTTOMLEFT",  relPoint = "BOTTOMLEFT",  x = 214, y = -4 },
+            { file = "botright", target = "window", w = 138, h = 122,
+              point = "BOTTOMRIGHT", relPoint = "BOTTOMRIGHT", x = 6,   y = -15 },
+
+            -- The sidebar: its outer corner, a hat for the dragon carved in
+            -- the stone, and a sprig of holly on the logo.
+            { file = "sidecorner", target = "window", w = 137, h = 153,
+              point = "TOPLEFT", relPoint = "TOPLEFT", x = -18, y = -25 },
+            { file = "hat",   target = "window", w = 83, h = 62,
+              point = "BOTTOMLEFT", relPoint = "BOTTOMLEFT", x = 79,  y = 354 },
+            { file = "holly", target = "window", w = 47, h = 38,
+              point = "BOTTOMLEFT", relPoint = "BOTTOMLEFT", x = 126, y = 190 },
+        },
+    },
 }
 
 -- ── Today ───────────────────────────────────────────────────────────────────

@@ -70,6 +70,12 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.5.4",
+        lines = {
+            { "NEW", "Feast of Winter Veil: the OxedHub window is dressed for the holiday from December 15 to January 2, with garlands, icicles, presents and a hat for the dragon. It can be switched off in Settings or with /oxdecor off.", "both" },
+        },
+    },
+    {
         version = "2.5.3",
         lines = {
             { "NEW", "Pet Watch, a new module: icons on screen when your pet is missing, dead, left on Passive, low on health or under crowd control, each with its own sound. For hunters, warlocks, Unholy death knights and Frost mages; builds without a pet are left alone. /oxpet", "both" },
