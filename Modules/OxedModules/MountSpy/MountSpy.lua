@@ -6,8 +6,9 @@
 --     whether it is in your collection. Their tooltip shows it too.
 --   * A window (/oxmountspy) with the mount you saw last: its model, where it
 --     comes from, and buttons to summon yours, open it in the Mount Journal or
---     link it in chat. Under it every mount seen lately, filterable to the
---     ones you do not have; click a row to look at it again.
+--     link it in chat. The window is small; "Seen lately" under it folds open
+--     to every mount seen, filterable to the ones you do not have. Click a row
+--     to look at it again.
 --
 -- The mount comes from the player's buffs: riding a mount is an aura whose
 -- spell is the mount's spell. C_MountJournal turns that spell into the mount.
@@ -29,7 +30,10 @@ local C_Timer = OxedHub.Profiler and OxedHub.Profiler:TimerProxy() or C_Timer  -
 
 local PREFIX = "|cff00ccffOxedHub:|r "
 local ICON = "Interface\\Icons\\Ability_Mount_RidingHorse"
-local W, H = 460, 560
+local W = 400
+local SIDE = 22               -- from the window's edge to what is on the page
+local CARD_H = 156
+local MAX_ROWS = 6            -- the open list scrolls after this many
 local PAPER_TOP = 64
 local ROW_H = 28
 local AURA_CHECK = 0.5        -- seconds between looks at the target's buffs
@@ -45,6 +49,7 @@ local DEFAULTS = {
     inInstances = false,   -- dungeons, raids, delves
     inPvP       = false,   -- battlegrounds and arenas
     historyMax  = 50,
+    listOpen    = false,   -- "Seen lately" folded open under the mount
     listMissing = false,   -- the window's list: only mounts you do not have
     -- point / x / y are written when the window is moved.
     -- history is a table, made in Bind. It names players: never share it.
@@ -293,14 +298,14 @@ end
 
 local function BuildCard(f)
     local card = CreateFrame("Frame", nil, f)
-    card:SetPoint("TOPLEFT", f, "TOPLEFT", 26, -(PAPER_TOP + 14))
-    card:SetPoint("TOPRIGHT", f, "TOPRIGHT", -26, -(PAPER_TOP + 14))
-    card:SetHeight(190)
+    card:SetPoint("TOPLEFT", f, "TOPLEFT", SIDE, -(PAPER_TOP + 12))
+    card:SetPoint("TOPRIGHT", f, "TOPRIGHT", -SIDE, -(PAPER_TOP + 12))
+    card:SetHeight(CARD_H)
     f.card = card
 
     -- The mount itself, turning slowly. Drag to turn it yourself.
     local model = CreateFrame("PlayerModel", nil, card)
-    model:SetSize(170, 170)
+    model:SetSize(126, 126)
     model:SetPoint("TOPRIGHT", card, "TOPRIGHT", 4, 6)
     model:EnableMouse(true)
     model.facing = 0.6
@@ -319,19 +324,21 @@ local function BuildCard(f)
     card.model = model
 
     local iconButton = CreateFrame("Button", nil, card)
-    iconButton:SetSize(48, 48)
+    iconButton:SetSize(40, 40)
     iconButton:SetPoint("TOPLEFT", card, "TOPLEFT", 0, 0)
     iconButton.tex = iconButton:CreateTexture(nil, "ARTWORK")
     iconButton.tex:SetAllPoints()
     iconButton.tex:SetTexCoord(0.07, 0.93, 0.07, 0.93)
     local edge = iconButton:CreateTexture(nil, "OVERLAY")
-    edge:SetSize(80, 80)
+    edge:SetSize(66, 66)
     edge:SetPoint("CENTER")
     edge:SetTexture("Interface\\Buttons\\UI-Quickslot2")
     iconButton:SetScript("OnEnter", function(self)
         if not self.spell then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         pcall(GameTooltip.SetSpellByID, GameTooltip, self.spell)
+        -- In full here: a long one is cut short on the card.
+        if card.info and card.info.source then GameTooltip:AddLine(card.info.source, 1, 1, 1, true) end
         GameTooltip:Show()
     end)
     iconButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -342,23 +349,24 @@ local function BuildCard(f)
     card.name:SetPoint("RIGHT", model, "LEFT", -6, 0)
     card.name:SetJustifyH("LEFT")
     card.name:SetWordWrap(true)
+    if card.name.SetMaxLines then card.name:SetMaxLines(2) end
 
-    card.rider = Ink(card:CreateFontString(nil, "OVERLAY", "GameFontHighlight"))
+    card.rider = Ink(card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"))
     card.rider:SetPoint("TOPLEFT", card.name, "BOTTOMLEFT", 0, -4)
     card.rider:SetPoint("RIGHT", model, "LEFT", -6, 0)
     card.rider:SetJustifyH("LEFT")
 
-    card.state = Ink(card:CreateFontString(nil, "OVERLAY", "GameFontNormal"))
-    card.state:SetPoint("TOPLEFT", iconButton, "BOTTOMLEFT", 0, -12)
+    card.state = Ink(card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"))
+    card.state:SetPoint("TOPLEFT", card.rider, "BOTTOMLEFT", 0, -5)   -- under the rider, however many lines that takes
     card.state:SetPoint("RIGHT", model, "LEFT", -6, 0)
     card.state:SetJustifyH("LEFT")
 
     card.source = Ink(card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"), true)
-    card.source:SetPoint("TOPLEFT", card.state, "BOTTOMLEFT", 0, -6)
+    card.source:SetPoint("TOPLEFT", card.state, "BOTTOMLEFT", 0, -5)
     card.source:SetPoint("RIGHT", model, "LEFT", -6, 0)
     card.source:SetJustifyH("LEFT")
     card.source:SetJustifyV("TOP")
-    card.source:SetHeight(64)
+    card.source:SetPoint("BOTTOM", card, "BOTTOM", 0, 28)   -- stops above the buttons
     card.source:SetWordWrap(true)
 
     card.empty = Ink(card:CreateFontString(nil, "OVERLAY", "GameFontHighlight"), true)
@@ -367,12 +375,12 @@ local function BuildCard(f)
     card.empty:SetJustifyH("CENTER")
     card.empty:SetText(L["Target a player on a mount, and it shows here."])
 
-    card.summon = Button(card, 120, L["Summon yours"], function() if card.info then Summon(card.info) end end)
+    card.summon = Button(card, 114, L["Summon yours"], function() if card.info then Summon(card.info) end end)
     card.summon:SetPoint("BOTTOMLEFT", card, "BOTTOMLEFT", 0, 0)
-    card.journal = Button(card, 120, L["Mount Journal"], function() if card.info then OpenJournal(card.info.id) end end)
-    card.journal:SetPoint("LEFT", card.summon, "RIGHT", 6, 0)
-    card.link = Button(card, 120, L["Link in chat"], function() if card.info then LinkInChat(card.info) end end)
-    card.link:SetPoint("LEFT", card.journal, "RIGHT", 6, 0)
+    card.journal = Button(card, 114, L["Mount Journal"], function() if card.info then OpenJournal(card.info.id) end end)
+    card.journal:SetPoint("LEFT", card.summon, "RIGHT", 7, 0)
+    card.link = Button(card, 114, L["Link in chat"], function() if card.info then LinkInChat(card.info) end end)
+    card.link:SetPoint("LEFT", card.journal, "RIGHT", 7, 0)
 end
 
 local function PaintCard(card, entry)
@@ -398,14 +406,35 @@ local function PaintCard(card, entry)
 end
 
 local function BuildList(f)
-    local head = Ink(f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge"))
-    head:SetPoint("TOPLEFT", f.card, "BOTTOMLEFT", 0, -16)
-    head:SetText(L["Seen lately"])
-    f.listHead = head
+    -- The fold: a click opens or closes the list under the mount. A frame of
+    -- its own, since text made on the window lies behind the parchment.
+    local fold = CreateFrame("Button", nil, f)
+    fold:SetHeight(22)
+    fold:SetPoint("TOPLEFT", f.card, "BOTTOMLEFT", 0, -8)
+    fold:SetPoint("TOPRIGHT", f.card, "BOTTOMRIGHT", 0, -8)
+    local hl = fold:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetColorTexture(0.45, 0.3, 0.1, 0.18)
+    fold.sign = fold:CreateTexture(nil, "ARTWORK")
+    fold.sign:SetSize(16, 16)
+    fold.sign:SetPoint("LEFT", 2, 0)
+    fold.text = Ink(fold:CreateFontString(nil, "OVERLAY", "GameFontNormal"))
+    fold.text:SetPoint("LEFT", fold.sign, "RIGHT", 6, 0)
+    fold:SetScript("OnClick", function()
+        settings.listOpen = not settings.listOpen
+        Refresh()
+    end)
+    f.fold = fold
 
-    local missing = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
+    -- Everything that folds away, so one Show or Hide does it.
+    local list = CreateFrame("Frame", nil, f)
+    list:SetPoint("TOPLEFT", fold, "BOTTOMLEFT", 0, -4)
+    list:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -SIDE, 32)
+    f.list = list
+
+    local missing = CreateFrame("CheckButton", nil, list, "UICheckButtonTemplate")
     missing:SetSize(22, 22)
-    missing:SetPoint("LEFT", head, "RIGHT", 14, 0)
+    missing:SetPoint("TOPLEFT", list, "TOPLEFT", 0, 0)
     local label = missing.text or missing.Text
     if label then
         Ink(label)
@@ -418,19 +447,24 @@ local function BuildList(f)
     end)
     f.missingBox = missing
 
-    local clear = Button(f, 70, L["Clear"], function()
+    local clear = Button(list, 70, L["Clear"], function()
         settings.history = {}
         wipe(lastMount)
         current = nil
         Refresh()
     end)
-    clear:SetPoint("TOPRIGHT", f.card, "BOTTOMRIGHT", 0, -12)
+    clear:SetPoint("TOPRIGHT", list, "TOPRIGHT", 0, 0)
 
-    local scroll = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -8)
-    scroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -44, 30)
+    local scroll = CreateFrame("ScrollFrame", nil, list, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -28)
+    scroll:SetPoint("BOTTOMRIGHT", list, "BOTTOMRIGHT", -20, 0)
+    if OxedHub.UI and OxedHub.UI.StyleScrollFrame then OxedHub.UI:StyleScrollFrame(scroll) end
+    -- No bar while everything fits. The style shows it again on every open.
+    scroll:HookScript("OnShow", function(self)
+        if self.oxedMinimalScrollBar then self.oxedMinimalScrollBar:SetShown(f.listLong == true) end
+    end)
     local content = CreateFrame("Frame", nil, scroll)
-    content:SetSize(W - 90, 10)
+    content:SetSize(W - SIDE * 2 - 20, 10)
     scroll:SetScrollChild(content)
     f.scroll, f.content, f.rows = scroll, content, {}
 
@@ -499,6 +533,24 @@ local function PaintList(f)
     for i = shown + 1, #f.rows do f.rows[i]:Hide() end
     f.content:SetHeight(math.max(10, shown * ROW_H))
     f.listEmpty:SetShown(shown == 0)
+    f.listLong = shown > MAX_ROWS
+    if f.scroll.oxedMinimalScrollBar then f.scroll.oxedMinimalScrollBar:SetShown(f.listLong) end
+    return shown
+end
+
+-- The window is as tall as what it shows. It grows and shrinks at the bottom:
+-- the top edge stays where the player put it.
+local function FitWindow(f, rows)
+    local height = PAPER_TOP + 12 + CARD_H + 8 + 22 + 32
+    if rows then height = height + 4 + 28 + math.min(math.max(rows, 1), MAX_ROWS) * ROW_H end
+    if f.fitted == height then return end
+    f.fitted = height
+    local left, top, screen = f:GetLeft(), f:GetTop(), UIParent:GetHeight()
+    if left and top and screen then
+        f:ClearAllPoints()
+        f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", left, top - screen)
+    end
+    f:SetHeight(height)
 end
 
 Refresh = function()
@@ -506,7 +558,11 @@ Refresh = function()
     if not current then current = History()[1] end
     PaintCard(window.card, current)
     window.missingBox:SetChecked(settings.listMissing and true or false)
-    PaintList(window)
+    local open = settings.listOpen and true or false
+    window.fold.sign:SetTexture(open and "Interface\\Buttons\\UI-MinusButton-Up" or "Interface\\Buttons\\UI-PlusButton-Up")
+    window.fold.text:SetText(("%s (%d)"):format(L["Seen lately"], #History()))
+    window.list:SetShown(open)
+    FitWindow(window, open and PaintList(window) or nil)
 end
 
 local function ShowOptions()
@@ -566,13 +622,15 @@ local function BuildWindow()
         title:SetText(L["Mount Spy"])
     end
     if Look and Look.BuildPaper then f.paper = Look.BuildPaper(f, PAPER_TOP) end
+    -- Room under the page for the "OxedHub" signature, which the page covered.
+    if f.paper then f.paper:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -10, 22) end
     if OxedHub.Sign then pcall(OxedHub.Sign, OxedHub, f) end   -- the logo at once, not at the next sweep
     if not f.CloseButton then
         f.CloseButton = CreateFrame("Button", nil, f, "UIPanelCloseButton")
         f.CloseButton:SetPoint("TOPRIGHT", f, "TOPRIGHT", -3, -3)
     end
     f.CloseButton:SetScript("OnClick", function() f:Hide() end)   -- the template's own click does nothing in combat
-    f:SetSize(W, H)
+    f:SetSize(W, 300)   -- the height follows what is shown, see FitWindow
     f:SetPoint(settings.point or "CENTER", UIParent, settings.point or "CENTER", settings.x or 0, settings.y or 0)
     f:SetFrameStrata("DIALOG")
     f:SetClampedToScreen(true)
@@ -582,8 +640,10 @@ local function BuildWindow()
     f:SetScript("OnDragStart", f.StartMoving)
     f:SetScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
-        local point, _, _, x, y = self:GetPoint(1)
-        settings.point, settings.x, settings.y = point, x, y
+        -- Kept by the top left corner, so folding the list never moves it.
+        local left, top, screen = self:GetLeft(), self:GetTop(), UIParent:GetHeight()
+        if not left or not top or not screen then return end
+        settings.point, settings.x, settings.y = "TOPLEFT", left, top - screen
     end)
     f:Hide()
     tinsert(UISpecialFrames, "OxedHubMountSpyWindow")
@@ -754,9 +814,9 @@ loginFrame:SetScript("OnEvent", function(self)
     OxedHub.ModuleAPI:Register({
         id       = "mountspy",
         name     = "Mount Spy",
-        version  = "1.0.0",
+        version  = "1.1.0",
         added    = 20261211,
-        updated  = 20261211,
+        updated  = 20261216,
         author   = "Oxed",
         category = "quests",
         keywords = { "mount", "mounts", "mount spy", "riding", "what mount", "collection", "mount journal", "spy", "model" },

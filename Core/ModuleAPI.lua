@@ -911,7 +911,7 @@ local SHARE_TABLES = {
     autoqueue = { roles = true, eyePoint = true, queuePoint = true },
     bosstimers = { abilities = true, colours = true },
     bufficons = { spells = true },
-    buffreminder = { customBuffs = true },
+    buffreminder = { customBuffs = true, customItems = true, keepStock = true },
     chatfilter = { filters = true },
     currencies = { goals = true, tracked = true },
     cursor = { themeSettings = true },

@@ -70,6 +70,17 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.5.5",
+        lines = {
+            { "FIXED", "Buff Reminder: any buff on you could count as Well Fed and hide the food reminder. Food is now told apart properly.", "both" },
+            { "NEW", "Buff Reminder on Forever: every rank of a buff counts and a click casts your best one, on whoever lacks it. Blessings, Divine Spirit, Trueshot, Thorns, armors, shields and weapon imbues are covered, and food, flasks, stones, oils and poisons are found in your bags.", "forever" },
+            { "NEW", "Buff Reminder: a group check on a ready check shows who lacks food, a flask or a group buff, and a click posts the names. Also a button for your group buff in combat. Both are off until you choose them in Timing and group tools.", "both" },
+            { "NEW", "Buff Reminder: a shopping list of how many of each item to keep, opened at the auction house when you run short, and your own items as reminders: drag one onto the box in Custom buffs.", "both" },
+            { "CHANGED", "Buff Reminder: a countdown while you eat, icons tinted when you lack the mana or reagent, and short buffs remind you only near their end.", "both" },
+            { "CHANGED", "Mount Spy: a much smaller window with the mount you saw last. Click the + at Seen lately to open the list of every mount seen.", "midnight" },
+        },
+    },
+    {
         version = "2.5.4",
         lines = {
             { "NEW", "Feast of Winter Veil: the OxedHub window is dressed for the holiday from December 15 to January 2, with garlands, icicles, presents and a hat for the dragon. It can be switched off in Settings or with /oxdecor off.", "both" },

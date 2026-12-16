@@ -40,7 +40,7 @@ function OxedHub:Sign(frame)
         logo:SetSize(44, 36)
         logo:SetTexture("Interface\\AddOns\\OxedHub\\Media\\Textures\\logo\\OxedHubLogo")
         logo:SetTexCoord(0, 1, 49 / 512, 463 / 512)
-        logo:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -48, -35)
+        logo:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -48, -26)   -- level with the gear
         frame.oxedLogo = logo
     else
         text:SetPoint("TOPRIGHT", frame, "BOTTOMRIGHT", -8, -1)

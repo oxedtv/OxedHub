@@ -239,6 +239,8 @@ Data.CONSUMABLE = {
     { key = "rune",  group = "consumable", check = "rune",  instance = true,
       auras = { 1234969, 1242347, 453250, 393438, 1264426, 1295329, 347901 } },
     { key = "weaponOil", group = "consumable", check = "oil", instance = true },
+    -- One use a week, so it is off until ticked, and only with one in the bags.
+    { key = "vantus", group = "consumable", check = "vantus", instance = true, optIn = true, item = 245880 },
     { key = "healthstone", group = "consumable", check = "healthstone", instance = true },
     { key = "repair", group = "consumable", check = "repair" },
     -- Group utility, only while a ready check is up (or forced by one).
@@ -268,6 +270,7 @@ Data.LABELS = {
     symbiotic = "Symbiotic Relationship", soulstone = "Soulstone",
     wrongDemon = "Felguard not out", petPassive = "Pet on Passive",
     delveFood = "Delve food", mageFood = "Ask the mage for food",
+    vantus = "Vantus Rune",
     wrongDemonAny = "Not one of your demons for this content",
 }
 
@@ -343,8 +346,14 @@ Data.ITEMS = {
 -- At most this many item icons per consumable; the best ones come first.
 Data.ITEMS_PER_KIND = 6
 
+-- Raid (instance map) -> the Vantus Runes that work there, better quality first.
+Data.VANTUS_RAIDS = {
+    [1592] = { 245880, 245879 }, [2912] = { 245880, 245879 }, [2913] = { 245880, 245879 }, [2939] = { 245880, 245879 },
+    [2987] = { 272195, 272194 }, [3004] = { 272195, 272194 }, [3095] = { 272195, 272194 },
+}
+
 Data.HEALTHSTONES = { 5512, 224464 }
-Data.CREATE_HEALTHSTONE = 6201
+Data.CREATE_HEALTHSTONES = { 6201 }      -- best first
 Data.CREATE_SOULWELL = 29893
 
 -- Pets

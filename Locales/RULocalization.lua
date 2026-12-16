@@ -821,7 +821,7 @@ L["ANIM_PLAY"] = "Запуск"
 L["ANIM_STOP"] = "Стоп"
 L["ANIM_SAVE"] = "Сохранить анимацию"
 
-L["RELEASE_TITLE"] = "Релиз 2.5.4"
+L["RELEASE_TITLE"] = "Релиз 2.5.5"
 L["RELEASE_SUBTITLE"] = "Что нового в этом обновлении"
 L["ANIM_CUSTOM_TITLE"] = "Собственные анимации"
 L["ANIM_CUSTOM_DESC"] = "Управляйте своей библиотекой анимаций здесь. Используйте кнопку Добавить анимацию для настройки кастомных спрайт-листов."
@@ -7288,3 +7288,13 @@ L["•  Pet Watch: warns when your pet is missing, dead or hurt."] = "•  Пр�
 -- Release 2.5.4
 L["Feast of Winter Veil: the OxedHub window is dressed for the holiday from December 15 to January 2, with garlands, icicles, presents and a hat for the dragon. It can be switched off in Settings or with /oxdecor off."] = "Зимний Покров: с 15 декабря по 2 января окно OxedHub украшено к празднику: гирлянды, сосульки, подарки и шапка для дракона. Отключается в настройках или командой /oxdecor off."
 L["•  Winter Veil: the window is dressed for the holiday."] = "•  Зимний Покров: окно украшено к празднику."
+
+-- Release 2.5.5
+L["Buff Reminder: any buff on you could count as Well Fed and hide the food reminder. Food is now told apart properly."] = "Buff Reminder: любой эффект на вас мог считаться сытостью и скрывать напоминание о еде. Теперь еда определяется правильно."
+L["Buff Reminder on Forever: every rank of a buff counts and a click casts your best one, on whoever lacks it. Blessings, Divine Spirit, Trueshot, Thorns, armors, shields and weapon imbues are covered, and food, flasks, stones, oils and poisons are found in your bags."] = "Buff Reminder в Forever: учитываются все ранги эффекта, а щелчок накладывает лучший из ваших на того, у кого его нет. Добавлены благословения, Божественный дух, Аура меткого выстрела, Шипы, доспехи, щиты и чары на оружие; еда, настои, камни, масла и яды находятся в сумках."
+L["Buff Reminder: a group check on a ready check shows who lacks food, a flask or a group buff, and a click posts the names. Also a button for your group buff in combat. Both are off until you choose them in Timing and group tools."] = "Buff Reminder: при проверке готовности видно, у кого нет еды, настоя или группового эффекта, а щелчок пишет имена в чат. Ещё есть кнопка вашего группового эффекта для боя. Обе функции выключены, пока вы не включите их в окне Timing and group tools."
+L["Buff Reminder: a shopping list of how many of each item to keep, opened at the auction house when you run short, and your own items as reminders: drag one onto the box in Custom buffs."] = "Buff Reminder: список покупок с нужным запасом каждого предмета открывается на аукционе, когда чего-то не хватает. Свои предметы тоже могут быть напоминаниями: перетащите предмет на поле в окне своих эффектов."
+L["Buff Reminder: a countdown while you eat, icons tinted when you lack the mana or reagent, and short buffs remind you only near their end."] = "Buff Reminder: обратный отсчёт во время еды, значки меняют цвет, когда не хватает маны или реагента, а о коротких эффектах напоминание приходит только ближе к концу."
+L["Mount Spy: a much smaller window with the mount you saw last. Click the + at Seen lately to open the list of every mount seen."] = "Mount Spy: окно стало намного меньше и показывает последнего увиденного маунта. Нажмите + у недавно увиденных, чтобы открыть весь список."
+L["•  Buff Reminder: smarter, with full Forever support."] = "•  Buff Reminder: стал умнее и полностью работает в Forever."
+L["•  Mount Spy: a smaller window, the list folds away."] = "•  Mount Spy: окно меньше, список сворачивается."

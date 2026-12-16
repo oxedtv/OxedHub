@@ -57,6 +57,13 @@ local DEFAULTS = {
 
     showTargeted  = true,   -- buffs you put on somebody else (beacons, Earth Shield...)
     expiringMinutes = 5,    -- "running out" means under this many minutes
+    expiringShare = 25,     -- ...and never more than this percent of the buff's full length
+    blessing      = "auto", -- paladin (Forever): the blessing a click gives, or by class
+    showUsable    = true,   -- a spell you cannot cast yet is tinted on its icon
+    groupCheck    = "off",  -- ready check: who lacks what. "off", "lead" or "always"
+    groupCheckPoint = "CENTER", groupCheckX = 0, groupCheckY = 260,
+    keepAtAH      = true,   -- the shopping list opens at the auction house when something is short
+    combatRebuff  = false,  -- a button for your group buff during combat
     growDirection = "RIGHT",-- RIGHT, LEFT, CENTER, DOWN, UP
     spacing       = 6,      -- pixels between icons
     perRow        = 10,     -- icons before a new row (or column)
@@ -119,7 +126,7 @@ local DEFAULTS = {
     warlockCombat = true,   -- warlock: warn in combat when no armor spell is on
     soulstoneTarget = "",   -- warlock: Soulstone always goes on this player ("" = whoever had it)
     minimapButton = true,   -- its own icon on the minimap while switched on
-    -- Lists (customBuffs, lastTargets, lastUsed, loadouts, gearSets, demons_*)
+    -- Lists (customBuffs, customItems, keepStock, lastTargets, lastUsed, loadouts, gearSets, demons_*)
     -- are made in BindSettings, never here.
 }
 
@@ -151,10 +158,26 @@ local function ExpiringSeconds()
     if BeforeKey() then minutes = math.max(minutes, tonumber(settings.preKeyMinutes) or 0) end
     return minutes * 60
 end
+
+-- Is a buff with `left` of its `duration` seconds to go running out? A fixed
+-- five minutes made every short buff (Battle Shout, a blessing) run out the
+-- moment it was cast, so it is also held to a share of the full length.
+-- Before a key starts only the short ones are: a whole dungeon is ahead.
+local function RunningOut(left, duration)
+    if not (settings.expiring and left) then return false end
+    local limit = ExpiringSeconds()
+    if duration and duration > 0 and (duration <= 600 or not BeforeKey()) then
+        local share = tonumber(settings.expiringShare) or 25
+        limit = math.min(limit, duration * share / 100)
+    end
+    return left < limit
+end
 local watcher = CreateFrame("Frame")
 
 local bar, buttons = nil, {}
 local pending, ticker = false, nil
+local Shared = {}             -- what BuffReminderExtras.lua needs from here, and its hooks
+OxedHub.BuffReminderShared = Shared
 local readyCheckUntil = 0
 local delveFoodSince         -- GetTime() the delve food reminder first showed in this delve
 local snoozed = {}            -- entry key -> GetTime() until which it stays hidden
@@ -216,21 +239,59 @@ local function SpecKey(specID)
     return tostring(specID or 0)
 end
 
+-- Buff number i on a unit. Builds without C_UnitAuras (some of Forever's) have
+-- the older UnitAura, whose answers are put in the same shape.
+local function AuraAt(unit, i)
+    if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
+        return C_UnitAuras.GetAuraDataByIndex(unit, i, "HELPFUL")
+    end
+    if not UnitAura then return nil end
+    local name, icon, _, _, duration, expires, source, _, _, spellID = UnitAura(unit, i, "HELPFUL")
+    if IsSecret(name) then return name end
+    if not name then return nil end
+    return { name = name, icon = icon, duration = duration, expirationTime = expires,
+        sourceUnit = source, spellId = spellID }
+end
+
+-- One aura by spell ID. Clients without the direct question are asked for
+-- every buff in turn. Errors are the caller's to catch (always in pcall).
+local function AuraBySpellID(unit, id)
+    if C_UnitAuras and C_UnitAuras.GetUnitAuraBySpellID then return C_UnitAuras.GetUnitAuraBySpellID(unit, id) end
+    for i = 1, 60 do
+        local aura = AuraAt(unit, i)
+        if IsSecret(aura) then return aura end
+        if not aura then return nil end
+        if IsSecret(aura.spellId) then return aura.spellId end   -- a secret: "cannot tell"
+        if aura.spellId == id then return aura end
+    end
+    return nil
+end
+
+local function CanReadAuras()
+    if UnitAura then return true end
+    return C_UnitAuras and (C_UnitAuras.GetUnitAuraBySpellID or C_UnitAuras.GetAuraDataByIndex) and true or false
+end
+
+-- Seconds left and the full length of an aura; nil for what it does not say.
+local function AuraTimes(aura)
+    local expires, duration = aura.expirationTime, aura.duration
+    if IsSecret(expires) or not expires or expires == 0 then return nil, nil end
+    if IsSecret(duration) or type(duration) ~= "number" or duration <= 0 then duration = nil end
+    return expires - GetTime(), duration
+end
+
 -- Looks for any of `ids` on `unit`.
--- Returns found (true/false/nil for "cannot tell") and seconds left (or nil).
+-- Returns found (true/false/nil for "cannot tell"), seconds left (or nil) and
+-- the full length (or nil).
 local function FindAura(unit, ids)
-    if not (C_UnitAuras and C_UnitAuras.GetUnitAuraBySpellID) then return nil end
+    if not CanReadAuras() then return nil end
     local unknown = false
     for _, id in ipairs(ids) do
-        local ok, aura = pcall(C_UnitAuras.GetUnitAuraBySpellID, unit, id)
+        local ok, aura = pcall(AuraBySpellID, unit, id)
         if not ok or IsSecret(aura) then
             unknown = true
         elseif aura then
-            local expires = aura.expirationTime
-            if IsSecret(expires) or not expires or expires == 0 then
-                return true, nil
-            end
-            return true, expires - GetTime()
+            return true, AuraTimes(aura)
         end
     end
     if unknown then return nil end
@@ -249,6 +310,38 @@ end
 -- must ask again rather than keep a guess.
 
 local auraCache = {}       -- unit -> { [ids] = expiresAt, or 0 for none, or -1 for no end }
+local auraLength = {}      -- unit -> { [ids] = full length in seconds }, for the timed ones
+
+-- Files an answer and hands it back, so a caller can end with it.
+local function Remember(unit, key, found, left, duration)
+    local cache = auraCache[unit]
+    if not cache then
+        cache = {}
+        auraCache[unit] = cache
+    end
+    if found == false then
+        cache[key] = 0
+    elseif found then
+        cache[key] = left and (GetTime() + left) or -1
+        local lengths = auraLength[unit]
+        if not lengths then
+            lengths = {}
+            auraLength[unit] = lengths
+        end
+        lengths[key] = duration
+    end
+    return found, left, duration
+end
+
+-- answered, found, left, duration
+local function Remembered(unit, key)
+    local known = auraCache[unit] and auraCache[unit][key]
+    if known == nil then return false end
+    if known == 0 then return true, false end
+    if known == -1 then return true, true end
+    local lengths = auraLength[unit]
+    return true, true, known - GetTime(), lengths and lengths[key]
+end
 
 local function ForgetUnit(unit)
     local cache = auraCache[unit]
@@ -260,24 +353,9 @@ local function ForgetAllUnits()
 end
 
 local function FindAuraCached(unit, ids)
-    local cache = auraCache[unit]
-    if not cache then
-        cache = {}
-        auraCache[unit] = cache
-    end
-    local known = cache[ids]
-    if known ~= nil then
-        if known == 0 then return false end
-        if known == -1 then return true, nil end
-        return true, known - GetTime()
-    end
-    local found, left = FindAura(unit, ids)
-    if found == false then
-        cache[ids] = 0
-    elseif found then
-        cache[ids] = left and (GetTime() + left) or -1
-    end
-    return found, left
+    local answered, found, left, duration = Remembered(unit, ids)
+    if answered then return found, left, duration end
+    return Remember(unit, ids, FindAura(unit, ids))
 end
 
 -- Food buffs share no spell ID, and in Midnight not always the old food icon
@@ -305,70 +383,63 @@ local function IsFoodAura(aura)
     return false
 end
 local function FoodResult(aura)
-    local expires = aura.expirationTime
-    if IsSecret(expires) or not expires or expires == 0 then return true, nil end
-    return true, expires - GetTime()
+    return true, AuraTimes(aura)
 end
 
 local FOOD_CACHE_KEY = "_food"
 
 local function FindFoodUncached()
-    -- Check Core's auraCache first if primed: avoids allocating up to 40 aura tables.
-    local Core = OxedHub.Core
-    if Core and Core.auraScanPrimed and Core.auraCache then
-        local now = GetTime()
-        for _, r in pairs(Core.auraCache) do
-            if r.food then
-                local expires = r.expirationTime
-                if IsSecret(expires) or not expires or expires == 0 then return true, nil end
-                return true, expires - now
-            end
-        end
-        if not InCombatLockdown() then
-            return false
-        end
-    end
-    if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return nil end
+    if not CanReadAuras() then return nil end
     -- By name first: one aura read instead of up to forty. Walking every buff
     -- made a fresh table for each one, on every refresh, and that was most of
     -- the garbage this module made. The walk below stays for food buffs
     -- named otherwise ("Hearty Well Fed").
-    if C_UnitAuras.GetAuraDataBySpellName then
+    if C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName then
         local ok, aura = pcall(C_UnitAuras.GetAuraDataBySpellName, "player", WellFedName(), "HELPFUL")
         if ok and aura and not IsSecret(aura) then return FoodResult(aura) end
     end
     for i = 1, 40 do
-        local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
+        local ok, aura = pcall(AuraAt, "player", i)
         if not ok or IsSecret(aura) then return nil end
         if not aura then break end
-        if IsFoodAura(aura) then
-            local expires = aura.expirationTime
-            if IsSecret(expires) or not expires or expires == 0 then return true, nil end
-            return true, expires - GetTime()
-        end
+        if IsFoodAura(aura) then return FoodResult(aura) end
     end
     return false
 end
 
 local function FindFood()
-    local cache = auraCache["player"]
-    if not cache then
-        cache = {}
-        auraCache["player"] = cache
+    local answered, found, left, duration = Remembered("player", FOOD_CACHE_KEY)
+    if answered then return found, left, duration end
+    return Remember("player", FOOD_CACHE_KEY, FindFoodUncached())
+end
+
+-- The buff you have while eating, by name in the client's language: when it
+-- ends and how long it lasts, or nil. Asked only while food is wanted.
+local EATING_ICON = 132805
+local EatingNow
+do
+    local EATING_SPELLS = { 433, 6410, 167152, 272819, 452319, 462177 }
+    local names
+    EatingNow = function()
+        local nameOf = C_Spell and C_Spell.GetSpellName or GetSpellInfo
+        if not nameOf then return nil end
+        if not names then
+            names = {}
+            for _, id in ipairs(EATING_SPELLS) do
+                local name = nameOf(id)
+                if type(name) == "string" then names[name] = true end
+            end
+        end
+        for i = 1, 60 do
+            local ok, aura = pcall(AuraAt, "player", i)
+            if not ok or IsSecret(aura) or not aura or IsSecret(aura.name) then return nil end
+            if names[aura.name] then
+                local left, duration = AuraTimes(aura)
+                if left and left > 0 then return GetTime() + left, duration or left end
+            end
+        end
+        return nil
     end
-    local known = cache[FOOD_CACHE_KEY]
-    if known ~= nil then
-        if known == 0 then return false end
-        if known == -1 then return true, nil end
-        return true, known - GetTime()
-    end
-    local found, left = FindFoodUncached()
-    if found == false then
-        cache[FOOD_CACHE_KEY] = 0
-    elseif found then
-        cache[FOOD_CACHE_KEY] = left and (GetTime() + left) or -1
-    end
-    return found, left
 end
 
 -- True when either weapon carries one of the enchant IDs; plus whether a
@@ -449,8 +520,8 @@ end
 -- ⚠ Inside a Mythic+ dungeon the bar now refreshes while the game keeps
 -- unit answers secret, and `if secret then` is the error. Each question goes
 -- through Ask: true, false, or nil for "cannot tell".
-local function Ask(fn, unit)
-    local ok, answer = pcall(fn, unit)
+local function Ask(fn, unit, other)
+    local ok, answer = pcall(fn, unit, other)
     if not ok or IsSecret(answer) then return nil end
     return answer and true or false
 end
@@ -483,13 +554,12 @@ end
 -- known, else the class; unknown counts as yes, so nobody is left out.
 local function Benefits(entry, unit)
     if not settings.benefitOnly then return true end
-    local specs = Data.BENEFIT_SPECS[entry.key]
-    if not specs then return true end
-    local spec = UnitSpecID(unit)
+    local specs, classes = Data.BENEFIT_SPECS[entry.key], Data.BENEFIT_CLASSES[entry.key]
+    local spec = specs and UnitSpecID(unit)
     if spec then return specs[spec] == true end
-    local ok, _, class = pcall(UnitClass, unit)
-    if not ok or IsSecret(class) or type(class) ~= "string" then return true end
-    return Data.BENEFIT_CLASSES[entry.key][class] == true
+    local class = classes and ClassOf(unit)
+    if not class then return true end
+    return classes[class] == true
 end
 
 -- ── Items in the bags ───────────────────────────────────────────────────────
@@ -523,13 +593,97 @@ local function IsLegacyItem(itemID)
 end
 
 -- Whether a consumable you carry none of still gets an icon.
-local function ShowWithoutItems()
+local function ShowWithoutItems(kind)
     if not settings.withoutItems then return false end
+    if kind and Data.CARRIED_ONLY and Data.CARRIED_ONLY[kind] then return false end
     return not settings.withoutItemsReadyCheck or GetTime() < readyCheckUntil
 end
 
--- One record per item of this kind in the bags, best first, at most
--- ITEMS_PER_KIND of them.
+-- Above your level: in the bags, but no use yet.
+local function TooHighLevel(itemID)
+    local needed = C_Item and C_Item.GetItemInfo and select(5, C_Item.GetItemInfo(itemID))
+    return type(needed) == "number" and needed > (UnitLevel("player") or 0)
+end
+
+-- The items of one kind to offer, best first. On the main game a fixed list;
+-- where SCAN_BAGS is set, what the bags hold, told apart by the game's own
+-- item type (and by the food's own text), highest level first.
+local ItemList
+local bagsChanged = true
+do
+    local NONE, byKind, retryAt = {}, {}, 0
+
+    local function FeedsWell(itemID)
+        local getSpell = (C_Item and C_Item.GetItemSpell) or GetItemSpell
+        local spellID
+        if getSpell then spellID = select(2, getSpell(itemID)) end
+        if not spellID then return false end
+        local text = C_Spell and C_Spell.GetSpellDescription and C_Spell.GetSpellDescription(spellID)
+        if type(text) ~= "string" or IsSecret(text) then return false end
+        if text == "" then return nil end   -- not loaded yet
+        text = text:lower()
+        return (text:find(WellFedName():lower(), 1, true) or text:find("well fed", 1, true)) and true or false
+    end
+
+    -- The kind of an item, false for none of ours, nil when it is too early to say.
+    local function KindOf(itemID)
+        local kind = Data.ITEM_KIND[itemID]
+        if kind then return kind end
+        if not (C_Item and C_Item.GetItemInfoInstant) then return false end
+        local _, _, _, _, _, class, subclass = C_Item.GetItemInfoInstant(itemID)
+        if class ~= 0 then return false end
+        if subclass == 2 then return "elixir" end
+        if subclass == 3 then return "flask" end
+        if subclass ~= 5 then return false end
+        local feeds = FeedsWell(itemID)
+        if feeds == nil then return nil end
+        return feeds and "food" or false
+    end
+
+    local kinds = {}   -- itemID -> its kind, once known
+
+    local function Scan()
+        bagsChanged = false
+        byKind = {}
+        local seen, early = {}, false
+        local slotsOf = (C_Container and C_Container.GetContainerNumSlots) or GetContainerNumSlots
+        local itemIn = (C_Container and C_Container.GetContainerItemID) or GetContainerItemID
+        if not slotsOf or not itemIn then return end
+        for bag = 0, NUM_BAG_SLOTS or 4 do
+            for slot = 1, slotsOf(bag) or 0 do
+                local id = itemIn(bag, slot)
+                if id and not seen[id] then
+                    seen[id] = true
+                    local kind = kinds[id]
+                    if kind == nil then
+                        kind = KindOf(id)
+                        kinds[id] = kind
+                    end
+                    if kind == nil then early = true end
+                    if kind then
+                        local level = C_Item and C_Item.GetItemInfo and select(5, C_Item.GetItemInfo(id))
+                        byKind[kind] = byKind[kind] or {}
+                        table.insert(byKind[kind], { id = id, level = tonumber(level) or 0 })
+                    end
+                end
+            end
+        end
+        for _, list in pairs(byKind) do
+            table.sort(list, function(a, b)
+                if a.level ~= b.level then return a.level > b.level end
+                return a.id > b.id
+            end)
+        end
+        retryAt = early and GetTime() + 5 or 0
+    end
+
+    ItemList = function(kind)
+        if not Data.SCAN_BAGS then return Data.ITEMS[kind] or NONE end
+        if bagsChanged or (retryAt > 0 and GetTime() >= retryAt) then Scan() end
+        return byKind[kind] or NONE
+    end
+end
+
 -- The item of this kind you used last on this spec (see RememberItem).
 local function PreferredItem(kind)
     if not settings.consumableMemory or type(settings.lastUsed) ~= "table" then return nil end
@@ -550,7 +704,7 @@ local function CarriedItems(kind)
         }
     end
     if preferred and not IsLegacyItem(preferred) then
-        for _, info in ipairs(Data.ITEMS[kind] or {}) do
+        for _, info in ipairs(ItemList(kind)) do
             if info.id == preferred then
                 local count = ItemCount(info.id)
                 if count > 0 then Take(info, count) end
@@ -560,9 +714,10 @@ local function CarriedItems(kind)
     end
     local preferredTaken = #found > 0
     local limit = settings.oneConsumable and 1 or Data.ITEMS_PER_KIND
-    for _, info in ipairs(Data.ITEMS[kind] or {}) do
+    for _, info in ipairs(ItemList(kind)) do
         if #found >= limit then break end
-        if not (preferredTaken and info.id == preferred) and not IsLegacyItem(info.id) then
+        if not (preferredTaken and info.id == preferred) and not IsLegacyItem(info.id)
+            and not TooHighLevel(info.id) then
             local count = ItemCount(info.id)
             if count > 0 then Take(info, count) end
         end
@@ -633,6 +788,7 @@ local function Applies(entry, class, specID)
     if entry.notSpecs and specID and entry.notSpecs[specID] then return false end
     if entry.level and UnitLevel("player") < entry.level then return false end
     if entry.notKnown and Known(entry.notKnown) then return false end
+    if entry.needsPet and (not UnitExists("pet") or UnitIsDead("pet")) then return false end
     if entry.known then
         if not Known(entry.known) then return false end
     elseif entry.castList then
@@ -673,42 +829,153 @@ local function Add(out, entry, record)
     out[#out + 1] = record
 end
 
-local function Needed(found, left)
+local function Needed(found, left, duration)
     if found == false then return true end
-    return found and settings.expiring and left and left < ExpiringSeconds() or false
+    return found and RunningOut(left, duration) or false
 end
 
+-- ⚠ Everything that decides what to show sits in this do block: Lua allows 200
+-- locals in the main chunk, and a file over that does not load at all. Only
+-- these names are used after it; a new one used later must be added here.
+local Evaluate, EvaluateAsk, SpellName, AspectWatch, Loadouts, Chosen
+local ApplyFix, MarkLoadoutSelected, pendingLoadout
+do
 local SELF_ONLY = { "player" }
+local FindMineCached   -- below, with the buffs you put on others
 
-local function EvaluateRaid(entry, out)
-    local missing, total, names, soonest = 0, 0, nil, nil
+local EvaluateRaid, EvaluateBlessing
+do
+-- The best rank of `list` you know for this player. A rank far above a low
+-- level player is refused by the game, so those are passed over when the
+-- client can say what level a rank is from.
+local function RankFor(list, unit)
+    local level = unit and UnitLevel(unit)
+    if IsSecret(level) or type(level) ~= "number" or level <= 0 then level = nil end
+    local levelOf = C_Spell and C_Spell.GetSpellLevelLearned
+    local lowest
+    for _, id in ipairs(list) do
+        if Known(id) then
+            lowest = id
+            if not level or not levelOf then return id end
+            local ok, from = pcall(levelOf, id)
+            if not ok or IsSecret(from) or type(from) ~= "number" or from <= level + 10 then return id end
+        end
+    end
+    return lowest
+end
+
+local function InReach(spell, unit)
+    if unit == "player" then return true end
+    if not (spell and C_Spell and C_Spell.IsSpellInRange) then return false end
+    local ok, near = pcall(C_Spell.IsSpellInRange, spell, unit)
+    return ok and not IsSecret(near) and (near == true or near == 1)
+end
+
+local function Usable(spell)
+    if not (C_Spell and C_Spell.IsSpellUsable) then return true end
+    local ok, usable = pcall(C_Spell.IsSpellUsable, spell)
+    return not ok or IsSecret(usable) or usable == true
+end
+
+-- A shout reaches your own party, not the raid.
+local function MySubgroup()
+    if not IsInRaid() or not GetRaidRosterInfo then return nil end
+    for i = 1, GetNumGroupMembers() do
+        if Ask(UnitIsUnit, RAID_UNITS[i], "player") then return (select(3, GetRaidRosterInfo(i))) end
+    end
+    return nil
+end
+
+-- Walks the group. look(unit) answers like FindAura. Returns a tally: how many
+-- lack it, out of how many, their names, the soonest to run out, and who a
+-- click should aim at (somebody in reach, if anybody is).
+local function Tally(entry, spell, look)
     local units, count = GroupUnits()
     if settings.raidSelfOnly then units, count = SELF_ONLY, 1 end
+    local mine = entry.subgroup and units == RAID_UNITS and MySubgroup() or nil
+    local t = { missing = 0, total = 0 }
     for i = 1, count do
         local unit = units[i]
-        if Countable(unit) and Benefits(entry, unit) then
-            total = total + 1
-            local has, remaining = FindAuraCached(unit, entry.auras)
+        if (not mine or select(3, GetRaidRosterInfo(i)) == mine) and Countable(unit) and Benefits(entry, unit) then
+            t.total = t.total + 1
+            local has, remaining, duration = look(unit)
             if has == false then
-                missing = missing + 1
-                names = names or {}
+                t.missing = t.missing + 1
+                t.names = t.names or {}
                 -- The tooltip joins these with table.concat, which a secret breaks.
                 local okName, name = pcall(UnitName, unit)
                 if okName and type(name) == "string" and not IsSecret(name) then
-                    names[#names + 1] = name
+                    t.names[#t.names + 1] = name
                 end
-            elseif has and remaining and (not soonest or remaining < soonest) then
-                soonest = remaining
+                if not t.near then
+                    t.near = InReach(spell, unit)
+                    if t.near or not t.unit then t.unit = unit end
+                end
+            elseif has and RunningOut(remaining, duration) and (not t.soonest or remaining < t.soonest) then
+                t.soonest, t.soonUnit = remaining, unit
             end
         end
     end
+    return t
+end
+
+EvaluateRaid = function(entry, out)
     local spell = CastSpellFor(entry)
-    if missing > 0 then
-        Add(out, entry, { texture = SpellTexture(spell), count = missing, total = total, names = names, spell = spell })
-    elseif settings.expiring and soonest and soonest < ExpiringSeconds() then
-        Add(out, entry, { texture = SpellTexture(spell), timeLeft = soonest, spell = spell })
+    local t = Tally(entry, spell, function(unit) return FindAuraCached(unit, entry.auras) end)
+    if t.missing == 0 and not t.soonest then return end
+    local unit = t.unit or t.soonUnit
+    if entry.single then
+        spell = RankFor(entry.castList, unit) or spell
+        -- Several at once: the version for everybody, when it can be cast
+        -- (known, and its reagent carried).
+        if t.missing >= 3 then
+            for _, id in ipairs(entry.groupCast or {}) do
+                if Known(id) and Usable(id) then spell = id break end
+            end
+        end
+    else
+        unit = nil   -- one cast reaches everybody
+    end
+    if t.missing > 0 then
+        Add(out, entry, { texture = SpellTexture(spell), count = t.missing, total = t.total, names = t.names,
+            spell = spell, unit = unit })
+    else
+        Add(out, entry, { texture = SpellTexture(spell), timeLeft = t.soonest, spell = spell, unit = unit })
     end
 end
+
+-- Paladin blessings (Forever): one of yours on everybody. Which one is the
+-- player's choice or goes by class, and never one the target already has from
+-- somebody else.
+EvaluateBlessing = function(entry, out)
+    local any = CastSpellFor(entry)
+    local t = Tally(entry, any, function(unit) return FindMineCached(unit, entry) end)
+    local unit = t.unit or t.soonUnit
+    if not unit then return end
+    local spell
+    local function Try(name, evenIfOn)
+        local blessing = not spell and Data.BLESSINGS[name]
+        local rank = blessing and RankFor(blessing.ranks, unit)
+        if rank and (evenIfOn or FindAuraCached(unit, blessing.auras) == false) then spell = rank end
+    end
+    local order = Data.BLESSING_ORDER[ClassOf(unit) or ""] or Data.BLESSING_ORDER.WARRIOR
+    if t.missing == 0 then
+        -- Running out: the same one again.
+        for _, name in ipairs(order) do
+            if not spell and FindMineCached(unit, Data.BLESSINGS[name]) then Try(name, true) end
+        end
+    end
+    if settings.blessing ~= "auto" then Try(settings.blessing) end
+    for _, name in ipairs(order) do Try(name) end
+    -- Every blessing you know is on them already: nothing to add.
+    if not spell then return end
+    local okName, name = pcall(UnitName, unit)
+    if not okName or IsSecret(name) or type(name) ~= "string" then name = nil end
+    Add(out, entry, { texture = SpellTexture(spell), spell = spell, unit = unit, name = name,
+        count = t.missing > 0 and t.missing or nil, total = t.total, names = t.names,
+        timeLeft = t.missing == 0 and t.soonest or nil })
+end
+end   -- the group buff do block
 
 local function SpellRecord(spellID, name)
     return { texture = SpellTexture(spellID), spell = spellID, name = name }
@@ -839,24 +1106,34 @@ local function EvaluatePet(entry, specID, out)
     Add(out, entry, SpellRecord(spell))
 end
 
+local function AddEating(entry, out)
+    local ends, length = EatingNow()
+    if not ends then return false end
+    Add(out, entry, { texture = EATING_ICON, eating = true, ends = ends, length = length })
+    return true
+end
+
 -- Food, flask, rune: the aura is checked, and when it is missing every
 -- matching item carried gets its own icon.
 local function EvaluateBuffItem(entry, out)
     -- A delve has its own food; the usual Well Fed is not what it asks for.
     if entry.check == "food" and settings.delveFoodOnly and InDelve() then return end
-    local found, left
+    local found, left, duration
     if entry.check == "food" then
-        found, left = FindFood()
+        found, left, duration = FindFood()
     else
-        found, left = FindAuraCached("player", entry.auras)
+        found, left, duration = FindAuraCached("player", entry.auras)
     end
-    if not Needed(found, left) then return end
+    if not Needed(found, left, duration) then return end
     local timeLeft = found and left or nil
+
+    -- Already eating: count it down instead of asking for food.
+    if entry.check == "food" and AddEating(entry, out) then return end
 
     local items = CarriedItems(entry.check)
     if #items == 0 then
         -- A rune you do not carry is not worth a reminder.
-        if entry.check == "rune" or not ShowWithoutItems() then return end
+        if entry.check == "rune" or not ShowWithoutItems(entry.check) then return end
         local texture = entry.icon or SpellTexture(entry.auras and entry.auras[#entry.auras])
         Add(out, entry, { texture = texture, timeLeft = timeLeft })
         return
@@ -865,6 +1142,16 @@ local function EvaluateBuffItem(entry, out)
         record.timeLeft = timeLeft
         Add(out, entry, record)
     end
+end
+
+-- Sharpening stones are for blades, weightstones for blunt weapons.
+local function FitsWeapon(itemID, slot)
+    local wants = Data.WEAPON_KIND and Data.WEAPON_KIND[itemID]
+    if not wants then return true end
+    local weapon = GetInventoryItemID("player", slot)
+    local subclass = weapon and select(7, C_Item.GetItemInfoInstant(weapon))
+    local blunt = subclass == 4 or subclass == 5 or subclass == 10 or subclass == 13  -- maces, staff, fist
+    return blunt == (wants == "blunt")
 end
 
 -- Weapon oil: checked per hand; each carried oil is offered for each hand
@@ -884,14 +1171,16 @@ local function EvaluateOil(entry, out)
             local timeLeft = hand.has and left or nil
             items = items or CarriedItems("weaponOil")
             if #items == 0 then
-                if ShowWithoutItems() then Add(out, entry, { texture = GetInventoryItemTexture("player", hand.slot), label = hand.tag, timeLeft = timeLeft }) end
+                if ShowWithoutItems("weaponOil") then Add(out, entry, { texture = GetInventoryItemTexture("player", hand.slot), label = hand.tag, timeLeft = timeLeft }) end
             else
                 for _, info in ipairs(items) do
-                    Add(out, entry, {
-                        texture = info.texture, item = info.item, stack = info.stack, label = hand.tag,
-                        timeLeft = timeLeft, slot = hand.slot, kind = "weaponOil",
-                        macro = ("/use item:%d\n/use %d"):format(info.item, hand.slot),
-                    })
+                    if FitsWeapon(info.item, hand.slot) then
+                        Add(out, entry, {
+                            texture = info.texture, item = info.item, stack = info.stack, label = hand.tag,
+                            timeLeft = timeLeft, slot = hand.slot, kind = "weaponOil",
+                            macro = ("/use item:%d\n/use %d"):format(info.item, hand.slot),
+                        })
+                    end
                 end
             end
         end
@@ -908,8 +1197,10 @@ local function EvaluateHealthstone(out, entry)
     if class == "WARLOCK" then
         if IsInGroup() and Known(Data.CREATE_SOULWELL) then
             record.spell = Data.CREATE_SOULWELL
-        elseif Known(Data.CREATE_HEALTHSTONE) then
-            record.spell = Data.CREATE_HEALTHSTONE
+        else
+            for _, id in ipairs(Data.CREATE_HEALTHSTONES) do
+                if Known(id) then record.spell = id break end
+            end
         end
     elseif settings.askBuffs and IsInGroup() and not AskedRecently(entry.key) then
         record.macro = AskMacro(Data.ASK_HEALTHSTONE)
@@ -958,17 +1249,17 @@ end
 
 -- ── Buffs you put on others ─────────────────────────────────────────────────
 
-local function SpellName(spellID)
+function SpellName(spellID)
     local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(spellID)
     return type(name) == "string" and name or nil
 end
 
 -- Is one of `ids` on `unit`, cast by you? Answers like FindAura.
 local function FindMine(unit, ids)
-    if not (C_UnitAuras and C_UnitAuras.GetUnitAuraBySpellID) then return nil end
+    if not CanReadAuras() then return nil end
     local unknown = false
     for _, id in ipairs(ids) do
-        local ok, aura = pcall(C_UnitAuras.GetUnitAuraBySpellID, unit, id)
+        local ok, aura = pcall(AuraBySpellID, unit, id)
         if not ok or IsSecret(aura) then
             unknown = true
         elseif aura then
@@ -976,9 +1267,7 @@ local function FindMine(unit, ids)
             if IsSecret(source) then
                 unknown = true
             elseif source == "player" or (source and UnitIsUnit(source, "player")) then
-                local expires = aura.expirationTime
-                if IsSecret(expires) or not expires or expires == 0 then return true, nil end
-                return true, expires - GetTime()
+                return true, AuraTimes(aura)
             end
         end
     end
@@ -988,25 +1277,10 @@ end
 
 -- Kept beside the other answers for the unit, under the entry itself (the
 -- ids table already holds the "anybody's" answer).
-local function FindMineCached(unit, entry)
-    local cache = auraCache[unit]
-    if not cache then
-        cache = {}
-        auraCache[unit] = cache
-    end
-    local known = cache[entry]
-    if known ~= nil then
-        if known == 0 then return false end
-        if known == -1 then return true, nil end
-        return true, known - GetTime()
-    end
-    local found, left = FindMine(unit, entry.auras)
-    if found == false then
-        cache[entry] = 0
-    elseif found then
-        cache[entry] = left and (GetTime() + left) or -1
-    end
-    return found, left
+FindMineCached = function(unit, entry)
+    local answered, found, left, duration = Remembered(unit, entry)
+    if answered then return found, left, duration end
+    return Remember(unit, entry, FindMine(unit, entry.auras))
 end
 
 local function RoleOf(unit)
@@ -1053,13 +1327,13 @@ local function EvaluateTargeted(entry, out)
         local cd = C_Spell and C_Spell.GetSpellCooldown and C_Spell.GetSpellCooldown(entry.known)
         if cd and not IsSecret(cd.duration) and (cd.duration or 0) > 2 then return end
     end
-    local spell = entry.cast or entry.known
+    local spell = CastSpellFor(entry)
     local record = { texture = SpellTexture(spell), spell = spell }
 
     if entry.selfAura then
         entry._selfList = entry._selfList or { entry.selfAura }
-        local found, left = FindAuraCached("player", entry._selfList)
-        if not Needed(found, left) then return end
+        local found, left, duration = FindAuraCached("player", entry._selfList)
+        if not Needed(found, left, duration) then return end
         record.timeLeft = found and left or nil
         record.macro = TargetMacro(entry, spell)
         Add(out, entry, record)
@@ -1071,7 +1345,7 @@ local function EvaluateTargeted(entry, out)
     for i = 1, count do
         local unit = units[i]
         if unit ~= "player" and Countable(unit) then
-            local found, left = FindMineCached(unit, entry)
+            local found, left, duration = FindMineCached(unit, entry)
             if found == nil then return end         -- cannot tell: show nothing
             if found then
                 anyFound = true
@@ -1080,12 +1354,12 @@ local function EvaluateTargeted(entry, out)
                 if okName and type(name) == "string" and not IsSecret(name) then
                     settings.lastTargets[entry.key] = name
                 end
-                if left and (not soonest or left < soonest) then soonest = left end
+                if RunningOut(left, duration) and (not soonest or left < soonest) then soonest = left end
             end
         end
     end
     if anyFound then
-        if not (settings.expiring and soonest and soonest < ExpiringSeconds()) then return end
+        if not soonest then return end
         record.timeLeft = soonest
     end
     record.macro = TargetMacro(entry, spell)
@@ -1103,18 +1377,18 @@ local function EvaluatePoison(entry, out)
         if Known(id) then
             known = known + 1
             entry._one[id] = entry._one[id] or { id }
-            local found, left = FindAuraCached("player", entry._one[id])
+            local found, left, duration = FindAuraCached("player", entry._one[id])
             if found == nil then return end
             if found then
                 active = active + 1
-                if left and (not soonest or left < soonest) then soonest = left end
+                if RunningOut(left, duration) and (not soonest or left < soonest) then soonest = left end
             end
         end
     end
     if known == 0 then return end
     local required = math.min(known, Known(Data.TWO_POISONS_TALENT) and 2 or 1)
     local missing = active < required
-    if not missing and not (settings.expiring and soonest and soonest < ExpiringSeconds()) then return end
+    if not missing and not soonest then return end
 
     -- What a click casts: the chosen poison if it is not on, else the best
     -- known one that is not on.
@@ -1195,7 +1469,7 @@ end
 -- locals in the main chunk ("main function has more than 200 local variables"),
 -- and a file that does not compile takes the whole module with it. Only these
 -- two leave the block.
-local EvaluateAspect, AspectWatch
+local EvaluateAspect
 do
 
 -- ── Hunter aspects ──────────────────────────────────────────────────────────
@@ -1524,12 +1798,13 @@ end
 
 -- A group buff another class gives, missing on you while one of that class
 -- is in the group: a click asks for it.
-local function EvaluateAsk(entry, out)
-    if not IsInGroup() or AskedRecently(entry.key) then return end
+function EvaluateAsk(entry, out)
+    if entry.noAsk or not IsInGroup() or AskedRecently(entry.key) then return end
     if not GroupHasClass(entry.class) or not Benefits(entry, "player") then return end
     if FindAuraCached("player", entry.auras) ~= false then return end
-    local name = SpellName(entry.known) or Data.LABELS[entry.key] or entry.key
-    Add(out, entry, { texture = SpellTexture(entry.known), ask = true,
+    local spell = entry.known or entry.castList[1]
+    local name = entry.askName or SpellName(spell) or Data.LABELS[entry.key] or entry.key
+    Add(out, entry, { texture = SpellTexture(spell), ask = true,
         macro = AskMacro(AskText(name)) })
 end
 
@@ -1615,7 +1890,7 @@ local function LoadoutContent()
 end
 
 -- The name chosen in Options for this spec and content, or nil.
-local function Chosen(store, specID)
+function Chosen(store, specID)
     local mine = type(settings[store]) == "table" and settings[store][SpecKey(specID)]
     local name = type(mine) == "table" and mine[LoadoutContent()]
     if type(name) == "string" and name ~= "" then return name end
@@ -1623,7 +1898,7 @@ local function Chosen(store, specID)
 end
 
 -- The saved loadouts of a spec, as { name, configID } pairs.
-local function Loadouts(specID)
+function Loadouts(specID)
     local list = {}
     if not (specID and C_ClassTalents and C_ClassTalents.GetConfigIDsBySpecID and C_Traits) then return list end
     local ok, ids = pcall(C_ClassTalents.GetConfigIDsBySpecID, specID)
@@ -1679,16 +1954,16 @@ end
 
 -- A talent swap that has to cast ("Changing Talents") finishes later; the
 -- loadout is marked as the selected one when it does (TRAIT_CONFIG_UPDATED).
-local pendingLoadout
+-- pendingLoadout is declared above the do block: the event handler reads it.
 
-local function MarkLoadoutSelected(specID, configID)
+function MarkLoadoutSelected(specID, configID)
     if C_ClassTalents.UpdateLastSelectedSavedConfigID then
         pcall(C_ClassTalents.UpdateLastSelectedSavedConfigID, specID, configID)
     end
 end
 
 -- A click on a talents or gear icon. Out of combat only (the caller checks).
-local function ApplyFix(record)
+function ApplyFix(record)
     if record.apply == "gear" then
         pcall(C_EquipmentSet.UseEquipmentSet, record.setID)
     elseif record.apply == "talents" then
@@ -1714,10 +1989,103 @@ local function ApplyFix(record)
     MarkDirty()
 end
 
-local function Evaluate(entry, specID, inInstance, forced, out)
+local EvaluateImbue, EvaluateElixirs, EvaluateVantus, EvaluateCustomItem
+do
+-- Any temporary enchant on the weapon will do (Forever shamans).
+EvaluateImbue = function(entry, out)
+    if not IsWeapon(16) then return end
+    local found, left = WeaponEnchants()
+    if not Needed(found, left) then return end
+    local spell = CastSpellFor(entry)
+    Add(out, entry, { texture = SpellTexture(spell), spell = spell, timeLeft = found and left or nil })
+end
+
+-- The effect an item puts on you, as a one-spell list that stays the same
+-- table (it is also the key of the remembered answer). nil when the item has
+-- none or the game has not loaded it yet.
+local effects = {}
+local function EffectOf(itemID)
+    if effects[itemID] then return effects[itemID] end
+    local getSpell = (C_Item and C_Item.GetItemSpell) or GetItemSpell
+    if not getSpell then return nil end
+    local _, spellID = getSpell(itemID)
+    if type(spellID) ~= "number" then return nil end
+    effects[itemID] = { spellID }
+    return effects[itemID]
+end
+
+EvaluateElixirs = function(entry, out)
+    for _, record in ipairs(CarriedItems("elixir")) do
+        local effect = EffectOf(record.item)
+        if effect then
+            local found, left, duration = FindAuraCached("player", effect)
+            if Needed(found, left, duration) then
+                record.timeLeft = found and left or nil
+                record.kind = nil   -- several are wanted, so none is "the one used last"
+                Add(out, entry, record)
+            end
+        end
+    end
+end
+
+-- "Vantus Rune" out of "Vantus Rune: Radiant", in any language.
+local function BeforeColon(text)
+    if IsSecret(text) or type(text) ~= "string" then return nil end
+    local at = text:find(":", 1, true) or text:find("\239\188\154", 1, true)   -- the wide colon
+    local first = at and strtrim(text:sub(1, at - 1))
+    return first and first ~= "" and first or nil
+end
+
+-- The Vantus Rune for the raid you are in, when you carry one and have none
+-- active. The buff is named after the boss, so only the first half is matched.
+EvaluateVantus = function(entry, out)
+    local _, instanceType, _, _, _, _, _, mapID = GetInstanceInfo()
+    local items = instanceType == "raid" and Data.VANTUS_RAIDS[mapID]
+    if not items then return end
+    local item
+    for _, id in ipairs(items) do
+        if ItemCount(id) > 0 then item = id break end
+    end
+    if not item then return end
+    local rune = BeforeColon(C_Item.GetItemNameByID(item))
+    if not rune then return end   -- its name is not loaded yet
+    for i = 1, 60 do
+        local ok, aura = pcall(AuraAt, "player", i)
+        if not ok or IsSecret(aura) then return end
+        if not aura then break end
+        if IsSecret(aura.name) then return end
+        if BeforeColon(aura.name) == rune then return end
+    end
+    Add(out, entry, { texture = ItemIcon(item), item = item, stack = ItemCount(item) })
+end
+
+-- An item of your own choosing: shown while its effect is not on you. With
+-- none in the bags it follows the same rule as food and flasks. Food leaves
+-- Well Fed behind rather than its own spell, so that is what it is checked by.
+EvaluateCustomItem = function(entry, out)
+    local effect = EffectOf(entry.item)
+    if not effect then return end
+    local class, subclass = select(6, C_Item.GetItemInfoInstant(entry.item))
+    local found, left, duration
+    if class == 0 and subclass == 5 then
+        found, left, duration = FindFood()
+    else
+        found, left, duration = FindAuraCached("player", effect)
+    end
+    if not Needed(found, left, duration) then return end
+    local count = ItemCount(entry.item)
+    if count == 0 and not ShowWithoutItems() then return end
+    Add(out, entry, { texture = ItemIcon(entry.item), item = entry.item, stack = count, timeLeft = found and left or nil })
+end
+end
+
+function Evaluate(entry, specID, inInstance, forced, out)
     if entry.check == "talentLoadout" then return EvaluateTalents(entry, specID, out) end
     if entry.check == "gearSet" then return EvaluateGear(entry, specID, out) end
     if entry.check == "tracking" then return EvaluateTracking(entry, out) end
+    if entry.check == "blessing" then return EvaluateBlessing(entry, out) end
+    if entry.check == "imbue" then return EvaluateImbue(entry, out) end
+    if entry.check == "customItem" then return EvaluateCustomItem(entry, out) end
     if entry.group == "raid" then return EvaluateRaid(entry, out) end
     if entry.group == "targeted" then return EvaluateTargeted(entry, out) end
     if entry.check == "pet" then return EvaluatePet(entry, specID, out) end
@@ -1736,8 +2104,10 @@ local function Evaluate(entry, specID, inInstance, forced, out)
             delveFoodSince = delveFoodSince or GetTime()
             if GetTime() - delveFoodSince > Data.DELVE_FOOD_SECONDS then return end
         end
-        local found, left = FindAuraCached("player", entry.auras)
-        if Needed(found, left) then Add(out, entry, { texture = entry.icon, timeLeft = found and left or nil }) end
+        local found, left, duration = FindAuraCached("player", entry.auras)
+        if Needed(found, left, duration) and not AddEating(entry, out) then
+            Add(out, entry, { texture = entry.icon, timeLeft = found and left or nil })
+        end
         return
     end
     if entry.present then
@@ -1761,11 +2131,13 @@ local function Evaluate(entry, specID, inInstance, forced, out)
         if check == "oil" then return EvaluateOil(entry, out) end
         if check == "healthstone" then return EvaluateHealthstone(out, entry) end
         if check == "mageFood" then return EvaluateMageFood(entry, out) end
+        if check == "elixir" then return EvaluateElixirs(entry, out) end
+        if check == "vantus" then return EvaluateVantus(entry, out) end
         return EvaluateBuffItem(entry, out)
     end
 
     -- Self buffs
-    local found, left
+    local found, left, duration
     if entry.form then
         found = GetShapeshiftForm and GetShapeshiftForm() > 0
     elseif entry.enchants and entry.permanent then
@@ -1773,12 +2145,14 @@ local function Evaluate(entry, specID, inInstance, forced, out)
     elseif entry.enchants then
         found, left = WeaponEnchants(entry.enchants)
     else
-        found, left = FindAuraCached("player", entry.auras)
+        found, left, duration = FindAuraCached("player", entry.auras)
     end
-    if not Needed(found, left) then return end
+    if not Needed(found, left, duration) then return end
     local spell = CastSpellFor(entry)
     Add(out, entry, { texture = SpellTexture(spell), spell = spell, timeLeft = found and left or nil })
 end
+
+end   -- deciding what to show
 
 -- Custom buffs become entries like the built-in ones, made once per spell.
 local customEntries = {}
@@ -1792,6 +2166,15 @@ local function CustomEntries()
         if not entry then
             entry = { key = "custom" .. id, group = "custom", auras = { id }, cast = id, custom = true }
             customEntries[id] = entry
+        end
+        out[#out + 1] = entry
+    end
+    for _, id in ipairs(settings.customItems or {}) do
+        local key = "customItem" .. id
+        local entry = customEntries[key]
+        if not entry then
+            entry = { key = key, group = "custom", check = "customItem", item = id, custom = true }
+            customEntries[key] = entry
         end
         out[#out + 1] = entry
     end
@@ -1881,6 +2264,9 @@ local function FormatLeft(seconds)
 end
 
 local function LabelOf(entry)
+    if entry.custom and entry.item then
+        return C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(entry.item) or (L["Item "] .. entry.item)
+    end
     if entry.custom then return SpellName(entry.cast) or (L["Spell "] .. entry.cast) end
     return OxedHub.T(Data.LABELS[entry.key]) or entry.key
 end
@@ -1913,6 +2299,14 @@ local function ShowTooltip(button)
         GameTooltip:AddLine((L["Runs out in %s"]):format(FormatLeft(record.timeLeft)), 1, 0.82, 0)
     elseif record.stack == 0 then
         GameTooltip:AddLine(L["None in your bags"], 1, 0.4, 0.4)
+    elseif record.eating then
+        GameTooltip:AddLine(L["Eating: stay seated until you are Well Fed"], 0.5, 1, 0.5)
+    end
+    if record.unit and record.unit ~= "player" then
+        local ok, name = pcall(UnitName, record.unit)
+        if ok and not IsSecret(name) and type(name) == "string" then
+            GameTooltip:AddLine(L["Casts on "] .. name, 1, 1, 1)
+        end
     end
     if record.wrong then
         GameTooltip:AddLine(L["Wanted: "] .. record.wrong, 1, 0.4, 0.4)
@@ -2008,6 +2402,13 @@ local function CreateButton(index)
     button.under:SetPoint("TOP", button, "BOTTOM", 0, -1)
     button.under:SetWordWrap(false)   -- long names are cut with "..."
 
+    -- The countdown while you eat. It must not catch the mouse: the button
+    -- under it is the one to click.
+    button.timer = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
+    button.timer:SetAllPoints()
+    button.timer:EnableMouse(false)
+    button.timer:SetDrawEdge(false)
+
     button.texts = { button.label, button.badge, button.count, button.under }
     CreateGlow(button)
 
@@ -2022,6 +2423,11 @@ local function CreateButton(index)
         -- is bookkeeping, plus the talents / gear switch, which is not secure.
         if mouse == "LeftButton" then
             if not settings.clickCast then return end
+            if record.entry.group == "raid" and not record.ask then
+                -- Others' buffs are normally looked at every two seconds; after
+                -- your own cast the next player should be up at once.
+                C_Timer.After(0.5, MarkDirty)
+            end
             if record.ask then
                 askedAt[record.entry.key] = GetTime()
                 MarkDirty()
@@ -2073,19 +2479,33 @@ end
 
 local ACTION_KEYS = { "type", "type1", "spell1", "item1", "macrotext1", "unit1", "type2" }
 
+-- Blue without the mana for it, grey when something else is missing (a
+-- reagent, a soul shard), like the game's own action buttons.
+local function TintUsable(button)
+    local record = button.record
+    local r, g, b = 1, 1, 1
+    if settings.showUsable and record and record.spell and not record.ask and C_Spell and C_Spell.IsSpellUsable then
+        local ok, usable, noMana = pcall(C_Spell.IsSpellUsable, record.spell)
+        if ok and not IsSecret(usable) and not IsSecret(noMana) then
+            if noMana then r, g, b = 0.4, 0.4, 1 elseif usable == false then r, g, b = 0.45, 0.45, 0.45 end
+        end
+    end
+    button.icon:SetVertexColor(r, g, b)
+end
+
 local function SetAction(button, record)
-    local kind, val
+    local kind, val, unit
     if settings.clickCast and record and not record.sample and not record.entry.noClick then
         if record.macro then
             kind, val = "macro", record.macro
         elseif record.item then
             kind, val = "item", record.item
         elseif record.spell then
-            kind, val = "spell", record.spell
+            kind, val, unit = "spell", record.spell, record.unit or "player"
         end
     end
-    if button._actKind == kind and button._actVal == val then return end
-    button._actKind, button._actVal = kind, val
+    if button._actKind == kind and button._actVal == val and button._actUnit == unit then return end
+    button._actKind, button._actVal, button._actUnit = kind, val, unit
     for _, key in ipairs(ACTION_KEYS) do button:SetAttribute(key, nil) end
     if not kind then return end
     if kind == "macro" then
@@ -2097,7 +2517,7 @@ local function SetAction(button, record)
     elseif kind == "spell" then
         button:SetAttribute("type1", "spell")
         button:SetAttribute("spell1", val)
-        button:SetAttribute("unit1", "player")
+        button:SetAttribute("unit1", unit)
     end
 end
 
@@ -2145,6 +2565,7 @@ local function EntryTexture(entry)
     local kind = entry.check == "oil" and "weaponOil" or entry.check
     local items = kind and Data.ITEMS[kind]
     if items and items[1] then return ItemIcon(items[1].id) end
+    if entry.item then return ItemIcon(entry.item) end
     local spell = entry.cast or entry.known or (entry.castList and entry.castList[1])
         or (entry.auras and entry.auras[1]) or entry.selfAura
     return spell and SpellTexture(spell) or nil
@@ -2221,6 +2642,12 @@ local function Render(list)
                 button.icon:SetDesaturated(record.timeLeft ~= nil or record.stack == 0)
                 button.icon:SetTexCoord(zoom, 1 - zoom, zoom, 1 - zoom)
                 button.icon:SetAlpha(alpha)
+                TintUsable(button)
+                if record.ends then
+                    button.timer:SetCooldown(record.ends - record.length, record.length)
+                else
+                    button.timer:Clear()
+                end
                 button.border:SetShown(border > 0)
                 button.border:SetPoint("TOPLEFT", -border, border)
                 button.border:SetPoint("BOTTOMRIGHT", border, -border)
@@ -2256,7 +2683,7 @@ local function Render(list)
                     button.under:SetText(name or "")
                 end
 
-                if record.sample and not record.preview then
+                if record.eating or (record.sample and not record.preview) then
                     SetGlow(button, false)
                 elseif record.timeLeft then
                     SetGlow(button, settings.glowExpiring, 1, 0.82, 0.2)
@@ -2411,10 +2838,21 @@ watcher:SetScript("OnEvent", function(_, event, unit)
             readyCheckUntil = GetTime() + READY_CHECK_SECONDS
             C_Timer.After(READY_CHECK_SECONDS + 0.5, MarkDirty)
         end
-    elseif (event == "BAG_UPDATE_DELAYED" or event == "PET_BAR_UPDATE") and InCombatLockdown() then
-        return
+    elseif event == "BAG_UPDATE_DELAYED" or event == "PET_BAR_UPDATE" then
+        if event == "BAG_UPDATE_DELAYED" then bagsChanged = true end
+        if InCombatLockdown() then return end
     end
     MarkDirty()
+end)
+
+-- Mana comes and goes far too often for a whole refresh: only the tint of the
+-- icons on screen is looked at again.
+local manaWatch = CreateFrame("Frame")
+manaWatch:SetScript("OnEvent", function()
+    if InCombatLockdown() or not bar or not bar:IsShown() then return end
+    for _, button in ipairs(buttons) do
+        if button.record and button:IsShown() then TintUsable(button) end
+    end
 end)
 
 local function Start()
@@ -2432,12 +2870,16 @@ local function Start()
     end
     if not ticker then ticker = C_Timer.NewTicker(TICK, MarkDirty) end
     AspectWatch(true)
+    manaWatch:RegisterUnitEvent("UNIT_POWER_UPDATE", "player")
+    if Shared.OnStart then Shared.OnStart() end
     MarkDirty()
 end
 
 local function Stop()
     watcher:UnregisterAllEvents()
     AspectWatch(false)
+    manaWatch:UnregisterAllEvents()
+    if Shared.OnStop then Shared.OnStop() end
     if ticker then ticker:Cancel() ticker = nil end
     if bar and not InCombatLockdown() then
         UnregisterStateDriver(bar, "visibility")
@@ -2475,6 +2917,8 @@ local function BindSettings()
     end
     -- Lists are made here, never in DEFAULTS (they would be shared).
     if type(config.customBuffs) ~= "table" then config.customBuffs = {} end
+    if type(config.customItems) ~= "table" then config.customItems = {} end   -- itemIDs
+    if type(config.keepStock) ~= "table" then config.keepStock = {} end       -- itemID -> how many to keep
     if type(config.lastTargets) ~= "table" then config.lastTargets = {} end
     if type(config.lastUsed) ~= "table" then config.lastUsed = {} end   -- spec -> kind -> itemID
     if type(config.loadouts) ~= "table" then config.loadouts = {} end   -- spec -> content -> loadout name
@@ -2602,6 +3046,15 @@ local function BuildReminders(API)
     local scroll = CreateFrame("ScrollFrame", nil, w, "UIPanelScrollFrameTemplate")
     scroll:SetPoint("TOPLEFT", w, "TOPLEFT", 12, -32)
     scroll:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -32, 12)
+    -- The slim bar, started lower than the list: the OxedHub logo sits at the
+    -- top right, under the X.
+    if OxedHub.UI and OxedHub.UI.StyleScrollFrame then OxedHub.UI:StyleScrollFrame(scroll) end
+    local bar = scroll.oxedMinimalScrollBar
+    if bar then
+        bar:ClearAllPoints()
+        bar:SetPoint("TOPLEFT", scroll, "TOPRIGHT", 10, -36)
+        bar:SetPoint("BOTTOMLEFT", scroll, "BOTTOMRIGHT", 10, 2)
+    end
     local CONTENT_W = 570
     local content = CreateFrame("Frame", nil, scroll)
     content:SetSize(CONTENT_W, 10)
@@ -2723,9 +3176,11 @@ local function BuildReminders(API)
 
     Head("Group buffs from others")
     for _, entry in ipairs(Data.RAID) do
-        Row(askProxy, entry.key, Data.LABELS[entry.key] or entry.key, EntryTexture(entry),
-            OxedHub.T("Shown when it is missing on you and that class is in your group. A click asks for it. Needs \"Ask for buffs you lack\" in Smarter choices.")
-            .. " (" .. ClassLabel(entry.class) .. ")")
+        if not entry.noAsk then
+            Row(askProxy, entry.key, Data.LABELS[entry.key] or entry.key, EntryTexture(entry),
+                OxedHub.T("Shown when it is missing on you and that class is in your group. A click asks for it. Needs \"Ask for buffs you lack\" in Smarter choices.")
+                .. " (" .. ClassLabel(entry.class) .. ")")
+        end
     end
 
     ClassSection(Data.GROUP_TITLES.self, Data.SELF)
@@ -2887,6 +3342,13 @@ local function BuildClass(API, class)
         w:AddSoundPicker(settings, "aspectSound", "Sound with that warning", "None")
         w:AddNote("Out of combat an icon shows when no aspect is on: Hawk, or Monkey before you learn Hawk. In combat the bar is hidden, so a wrong aspect is said in the middle of the screen.")
     elseif class == "PALADIN" then
+        if Data.BLESSINGS then
+            local choices = { { value = "auto", text = "By class" } }
+            for _, key in ipairs({ "might", "wisdom", "kings", "salvation", "light" }) do
+                choices[#choices + 1] = { value = key, text = SpellName(Data.BLESSINGS[key].ranks[1]) or key }
+            end
+            w:AddChoice(settings, "blessing", "Blessing a click gives", choices, MarkDirty)
+        end
         w:AddCheckbox(settings, "paladinCombat", "Warn in combat about Crusader Aura left on")
         w:AddCheckbox(settings, "paladinSeal", "Also warn when no seal is on in combat")
         w:AddSoundPicker(settings, "aspectSound", "Sound with that warning", "None")
@@ -3018,6 +3480,32 @@ local function BuildLoadouts(API)
     return w
 end
 
+-- Newer choices, and the doors to what lives in BuffReminderExtras.lua.
+local function BuildMore(API)
+    local w = API:CreateOptionsWindow("Buff Reminder: Timing and group tools", 460, 300)
+    Heading(w, L["Timing"])
+    w:AddSlider(settings, "expiringShare", "Running out: at most this much of its length", 5, 100, 5, "%s: %d%%", MarkDirty)
+    w:AddNote("A two-minute shout is not running out with a minute left. At 25% it shows for its last 30 seconds, and an hour-long buff still follows the minutes in the main window.")
+    w:AddCheckbox(settings, "showUsable", "Tint what you cannot cast yet",
+        "Blue without enough mana, grey when a reagent or a soul shard is missing.", MarkDirty)
+    Heading(w, L["Group check"])
+    w:AddChoice(settings, "groupCheck", "Who lacks what, on a ready check", {
+        { value = "off", text = "Off" }, { value = "lead", text = "When you lead or assist" },
+        { value = "always", text = "Always" },
+    })
+    w:AddNote("For 30 seconds: how many nearby players have no food, flask, rune or group buff. Point at an icon for the names, click it to post them in group chat. Shift+drag moves it.")
+    AddButtonRow(w, { { L["Show it now"], function() if Shared.ShowGroupCheck then Shared.ShowGroupCheck(true) end end } })
+    Heading(w, L["During combat"])
+    w:AddCheckbox(settings, "combatRebuff", "A button for your group buff in combat",
+        "Where the bar normally is. Faint while everybody has the buff, bright with a count when somebody lost it, such as after a resurrection. Stays faint when the game hides buffs.",
+        function() if Shared.OnStart and settings.enabled == true then Shared.OnStart() end end)
+    Heading(w, L["Shopping list"])
+    w:AddCheckbox(settings, "keepAtAH", "Open it at the auction house when something is short")
+    AddButtonRow(w, { { L["Shopping list"], function() if Shared.ToggleShopping then Shared.ToggleShopping() end end } })
+    FitHeight(w)
+    return w
+end
+
 local function BuildSmarter(API)
     local w = API:CreateOptionsWindow("Buff Reminder: Smarter choices", 460, 300)
     Heading(w, L["Group buffs"])
@@ -3080,7 +3568,7 @@ end
 local function BuildCustom(API)
     local w = API:CreateOptionsWindow("Buff Reminder: Custom buffs", 400, 200)
     w:AddNote("Start typing a spell's name and pick it from the list, or type a spell ID and press Add. "
-        .. "It shows when that buff is not on you.")
+        .. "It shows when that buff is not on you. Or drag an item from your bags onto the box: it shows while its effect is not on you.")
 
     -- The same search box as the triggers: suggestions drop down as you type.
     -- ⚠ SetAutoFocus(false): a new EditBox takes the keyboard at once.
@@ -3102,10 +3590,15 @@ local function BuildCustom(API)
     local top = w.cursorY
     local rows = {}
     local function Rebuild()
-        local list = settings.customBuffs
-        for i = 1, MAX_CUSTOM do
+        -- Spells first, then items, in one list.
+        local list = {}
+        for _, id in ipairs(settings.customBuffs) do list[#list + 1] = id end
+        local spells = #list
+        for _, id in ipairs(settings.customItems) do list[#list + 1] = id end
+        for i = 1, math.max(MAX_CUSTOM, #list) do
             local row = rows[i]
             local id = list[i]
+            local isItem = i > spells
             if id and not row then
                 row = CreateFrame("Frame", nil, w)
                 row:SetSize(w:GetWidth() - 40, 24)
@@ -3123,10 +3616,20 @@ local function BuildCustom(API)
             end
             if row then
                 if id then
-                    row.icon:SetTexture(SpellTexture(id) or 134400)
-                    row.text:SetText(("%s  |cff888888%d|r"):format(SpellName(id) or L["Unknown spell"], id))
+                    row.icon:SetTexture((isItem and ItemIcon(id) or not isItem and SpellTexture(id)) or 134400)
+                    local name
+                    if isItem then
+                        name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id) or (L["Item "] .. id)
+                    else
+                        name = SpellName(id) or L["Unknown spell"]
+                    end
+                    row.text:SetText(("%s  |cff888888%d|r"):format(name, id))
                     row.remove:SetScript("OnClick", function()
-                        table.remove(settings.customBuffs, i)
+                        if isItem then
+                            table.remove(settings.customItems, i - spells)
+                        else
+                            table.remove(settings.customBuffs, i)
+                        end
                         Rebuild()
                         MarkDirty()
                     end)
@@ -3149,7 +3652,7 @@ local function BuildCustom(API)
         for _, have in ipairs(settings.customBuffs) do
             if have == id then status:SetText(L["Already on the list."]) return end
         end
-        if #settings.customBuffs >= MAX_CUSTOM then
+        if #settings.customBuffs + #settings.customItems >= MAX_CUSTOM then
             status:SetText((L["At most %d custom buffs."]):format(MAX_CUSTOM))
             return
         end
@@ -3161,6 +3664,33 @@ local function BuildCustom(API)
         Rebuild()
         MarkDirty()
     end
+
+    -- An item dropped on the box. One without a use effect has nothing to watch.
+    local function DropItem()
+        local kind, id = GetCursorInfo()
+        if kind ~= "item" or not id then return false end
+        ClearCursor()
+        box:ClearFocus()
+        local getSpell = (C_Item and C_Item.GetItemSpell) or GetItemSpell
+        if not (getSpell and getSpell(id)) then
+            status:SetText(L["That item has no effect to watch."])
+            return true
+        end
+        for _, have in ipairs(settings.customItems) do
+            if have == id then status:SetText(L["Already on the list."]) return true end
+        end
+        if #settings.customBuffs + #settings.customItems >= MAX_CUSTOM then
+            status:SetText((L["At most %d custom buffs."]):format(MAX_CUSTOM))
+            return true
+        end
+        table.insert(settings.customItems, id)
+        status:SetText("")
+        Rebuild()
+        MarkDirty()
+        return true
+    end
+    box:SetScript("OnReceiveDrag", DropItem)
+    box:HookScript("OnMouseDown", function() DropItem() end)
 
     -- Add or Enter: the first suggestion if there is one, else the text as
     -- an ID or the name of a spell you know.
@@ -3269,7 +3799,7 @@ local function ShowOptions()
         -- First thing in the window: the list of every buff, by section.
         -- Behind a "Reminders" button at the bottom it was not found.
         local choose = CreateFrame("Button", nil, w, "UIPanelButtonTemplate")
-        choose:SetSize(w:GetWidth() - 40, 28)
+        choose:SetSize(w:GetWidth() - 90, 24)   -- the OxedHub logo sits at the right, under the X
         choose:SetPoint("TOPLEFT", w, "TOPLEFT", 20, w.cursorY - 2)
         choose:SetText(OxedHub.T("Choose your buffs: every buff, by section"))
         if OxedHub.UI and OxedHub.UI.ApplyRedButtonStyle then OxedHub.UI:ApplyRedButtonStyle(choose) end
@@ -3320,6 +3850,7 @@ local function ShowOptions()
             { "Where it shows", function() ToggleSub("where", function() return BuildWhere(API) end) end },
             { "Talents and gear", function() ToggleSub("loadouts", function() return BuildLoadouts(API) end) end },
             { "Smarter choices", function() ToggleSub("smarter", function() return BuildSmarter(API) end) end },
+            { "Timing and group tools", function() ToggleSub("more", function() return BuildMore(API) end) end },
         }
         if class == "ROGUE" or class == "DEATHKNIGHT" or class == "DRUID" or class == "WARRIOR" or class == "WARLOCK"
             or class == "HUNTER" or class == "PALADIN" or class == "SHAMAN" or class == "MAGE" or class == "PRIEST" then
@@ -3337,6 +3868,27 @@ local function ShowOptions()
     end
     optionsWindow:Show()
 end
+
+-- ── For BuffReminderExtras.lua ──────────────────────────────────────────────
+
+Shared.Settings = function() return settings end
+Shared.Bar = function() return bar end
+Shared.IsSecret = IsSecret
+Shared.Known = Known
+Shared.SpellName = SpellName
+Shared.SpellTexture = SpellTexture
+Shared.ItemIcon = ItemIcon
+Shared.IconSize = IconSize
+Shared.IsFoodAura = IsFoodAura
+Shared.GroupUnits = GroupUnits
+Shared.Countable = Countable
+Shared.ClassOf = ClassOf
+Shared.Benefits = Benefits
+Shared.GroupHasClass = GroupHasClass
+Shared.FindAura = FindAura
+Shared.AuraAt = AuraAt
+Shared.CastSpellFor = CastSpellFor
+Shared.LabelOf = LabelOf
 
 -- ── Registration ────────────────────────────────────────────────────────────
 
@@ -3420,13 +3972,13 @@ loginFrame:SetScript("OnEvent", function(self)
     OxedHub.ModuleAPI:Register({
         id       = "buffreminder",
         name     = "Buff Reminder",
-        version  = "1.14.0",
-        updated  = 20261120.1,  -- gathering tracking: Find Minerals, Find Herbs, Find Fish, Find Treasure
+        version  = "1.15.0",
+        updated  = 20261216.1,  -- Forever ranks and items, group check, shopping list, combat rebuff
         author   = "Oxed",
         category = "combat",
         keywords = { "buff", "missing", "food", "flask", "rune", "oil", "pet", "poison", "consumables",
             "healthstone", "ready check", "beacon", "earth shield", "soulstone", "stance", "form", "custom",
-            "talents", "loadout", "gear set", "ask", "tracking", "herbs", "minerals", "mining", "herbalism" },
+            "talents", "loadout", "gear set", "ask", "shopping list", "group check", "elixir", "blessing", "vantus", "tracking", "herbs", "minerals", "mining", "herbalism" },
         -- Clipped at about 90 characters on the card; the detail is in Options.
         desc     = "Icons for missing buffs, pets and consumables. Click one to cast it.",
         icon     = "Interface\\Icons\\Spell_Holy_MagicalSentry",
@@ -3438,6 +3990,8 @@ loginFrame:SetScript("OnEvent", function(self)
         OnEnable = function(_, config)
             settings = config
             if type(settings.customBuffs) ~= "table" then settings.customBuffs = {} end
+            if type(settings.customItems) ~= "table" then settings.customItems = {} end
+            if type(settings.keepStock) ~= "table" then settings.keepStock = {} end
             if type(settings.lastTargets) ~= "table" then settings.lastTargets = {} end
             if type(settings.lastUsed) ~= "table" then settings.lastUsed = {} end
             if type(settings.loadouts) ~= "table" then settings.loadouts = {} end
