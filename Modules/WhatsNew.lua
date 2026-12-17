@@ -70,6 +70,14 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.5.6",
+        lines = {
+            { "NEW", "Feast of Winter Veil: tick Let it snow! at the top of the main page (or in Settings) and snow falls over the screen until January 2, behind every window and bar. The slider beside it sets how much.", "both" },
+            { "NEW", "Leveling Finds: gear is scored for your talent spec, a 1% hit or crit counts as a percent and ratings by level, a bow counts for a hunter and an off hand at half. Dungeon loot is on the Gear page, with two rings and two trinkets marked Best now.", "forever" },
+            { "NEW", "Leveling Finds: a green arrow on a slot in the character window when something better can be had at your level, and a small tick when nothing known beats what you wear. The slot's tooltip says what and where.", "forever" },
+        },
+    },
+    {
         version = "2.5.5",
         lines = {
             { "FIXED", "Buff Reminder: any buff on you could count as Well Fed and hide the food reminder. Food is now told apart properly.", "both" },

@@ -1280,6 +1280,133 @@ function UI:CreateDashboardTab()
     -- Hidden with the Modules section (UI:ApplySections).
     UI.modulesSwitch = modulesSwitch
 
+    -- "Let it snow!": the snow over the screen (Modules\Snowfall.lua), the same
+    -- switch and amount as in Settings. Shown only while Winter Veil runs, in
+    -- the free space at the top of this panel, left of the profile dropdown:
+    -- the row of switches below has no room before the Wizard button. Dressed
+    -- for the event: a sprig of its holly on the box, a twinkle, icy text.
+    -- In a do block: this function's locals are counted against Lua's 200.
+    do
+        local snowSwitch = CreateFrame("CheckButton", nil, hero, "UICheckButtonTemplate")
+        snowSwitch:SetSize(26, 26)
+        snowSwitch:Hide()
+
+        -- Right to left from the dropdown: slider, text, box. The slider is a
+        -- child of the box, so it comes and goes with it.
+        local savedAmount = OxedHub.Snowfall and OxedHub.Snowfall:GetAmount() or 100
+        local slider
+        local function AmountChanged(value)
+            if snowSwitch.syncing then return end
+            local Snow = OxedHub.Snowfall
+            if Snow then Snow:SetAmount(value) end
+        end
+        if MinimalSliderWithSteppersMixin and CreateMinimalSliderFormatter then
+            slider = CreateFrame("Slider", "OxedHubDashboardSnowSlider", snowSwitch, "MinimalSliderWithSteppersTemplate")
+            slider:SetSize(160, 20)
+            slider:SetPoint("RIGHT", profileDropdown, "LEFT", -48, 0)
+            slider:Init(savedAmount, 5, 100, 19, {
+                [MinimalSliderWithSteppersMixin.Label.Right] = CreateMinimalSliderFormatter(
+                    MinimalSliderWithSteppersMixin.Label.Right,
+                    function(val)
+                        return "|cff9fdfff" .. math.floor((tonumber(val) or 0) + 0.5) .. "%|r"
+                    end
+                ),
+            })
+            slider:RegisterCallback(MinimalSliderWithSteppersMixin.Event.OnValueChanged, function(_, value)
+                AmountChanged(value)
+            end)
+        else
+            slider = CreateFrame("Slider", "OxedHubDashboardSnowSlider", snowSwitch, "OptionsSliderTemplate")
+            slider:SetWidth(140)
+            slider:SetPoint("RIGHT", profileDropdown, "LEFT", -48, 0)
+            slider:SetMinMaxValues(5, 100)
+            slider:SetValueStep(5)
+            slider:SetObeyStepOnDrag(true)
+            for _, part in ipairs({ "Low", "High", "Text" }) do
+                local fs = _G["OxedHubDashboardSnowSlider" .. part]
+                if fs then fs:SetText("") end
+            end
+            local valueText = slider:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            valueText:SetPoint("LEFT", slider, "RIGHT", 6, 0)
+            slider:SetScript("OnValueChanged", function(_, value)
+                value = math.floor((tonumber(value) or 0) + 0.5)
+                valueText:SetText("|cff9fdfff" .. value .. "%|r")
+                AmountChanged(value)
+            end)
+            slider:SetValue(savedAmount)
+        end
+        snowSwitch.slider = slider
+
+        local label = snowSwitch:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        label:SetPoint("RIGHT", slider, "LEFT", -18, 0)
+        snowSwitch.label = label
+        snowSwitch:SetPoint("RIGHT", label, "LEFT", -4, -1)
+
+        local holly = snowSwitch:CreateTexture(nil, "OVERLAY", nil, 7)
+        holly:SetTexture("Interface\\AddOns\\OxedHub\\Media\\Textures\\CalendarEvents\\WinterVeil\\holly.png")
+        holly:SetSize(20, 16)
+        holly:SetPoint("CENTER", snowSwitch, "TOPLEFT", 4, -3)
+
+        -- A twinkle on a child texture, never the button itself.
+        local twinkle = snowSwitch:CreateTexture(nil, "OVERLAY", nil, 6)
+        twinkle:SetTexture("Interface\\Cooldown\\star4")
+        twinkle:SetBlendMode("ADD")
+        twinkle:SetVertexColor(0.75, 0.9, 1)
+        twinkle:SetSize(16, 16)
+        twinkle:SetPoint("CENTER", label, "TOPRIGHT", 3, 0)
+        local okAnim, glow = pcall(twinkle.CreateAnimationGroup, twinkle)
+        if okAnim and glow then
+            glow:SetLooping("BOUNCE")
+            local fade = glow:CreateAnimation("Alpha")
+            if fade.SetFromAlpha then
+                fade:SetFromAlpha(0.15)
+                fade:SetToAlpha(1)
+            end
+            fade:SetDuration(1.1)
+            local spin = glow:CreateAnimation("Rotation")
+            spin:SetDegrees(90)
+            spin:SetDuration(1.1)
+            snowSwitch.twinkle = glow
+        end
+
+        function snowSwitch:Sync()
+            local Snow = OxedHub.Snowfall
+            local on = Snow ~= nil and Snow:IsEnabled()
+            self:SetChecked(on)
+            -- The amount may have been changed in Settings. Set quietly, so
+            -- this does not come back round as a change of its own.
+            if Snow and self.slider and self.slider.SetValue then
+                self.syncing = true
+                pcall(self.slider.SetValue, self.slider, Snow:GetAmount())
+                self.syncing = nil
+            end
+            if self.slider then self.slider:SetAlpha(on and 1 or 0.45) end
+            label:SetText((on and "|cff9fdfff" or "|cff888888") .. L["Let it snow!"] .. "|r")
+            holly:SetDesaturated(not on)
+            if self.twinkle then
+                if on then self.twinkle:Play() else self.twinkle:Stop() end
+            end
+            twinkle:SetShown(on)
+            self:SetShown(Snow ~= nil and Snow:IsSeason())
+        end
+
+        snowSwitch:SetScript("OnClick", function(self)
+            local Snow = OxedHub.Snowfall
+            if Snow then Snow:SetEnabled(self:GetChecked() and true or false) end
+            self:Sync()
+        end)
+        snowSwitch:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(L["Let it snow!"], 0.62, 0.87, 1)
+            GameTooltip:AddLine(L["Snow falls over the screen while the Feast of Winter Veil runs, behind every window and bar. The slider sets how much."], 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        snowSwitch:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+        UI.snowSwitch = snowSwitch
+        snowSwitch:Sync()
+    end
+
     local statsRow = CreateFrame("Frame", nil, scrollChild)
     statsRow:SetPoint("TOPLEFT", hero, "BOTTOMLEFT", 0, -12)
     statsRow:SetPoint("TOPRIGHT", hero, "BOTTOMRIGHT", 0, -12)
@@ -1488,12 +1615,12 @@ function UI:CreateDashboardTab()
     end)
 
     -- ───────────────────────────────────────────────────────────────
-    -- CARD 1: RELEASE NOTES (RELEASE 2.5.5)
+    -- CARD 1: RELEASE NOTES (RELEASE 2.5.6)
     -- ───────────────────────────────────────────────────────────────
     local relTitle = card1:CreateFontString(nil, "OVERLAY", "QuestFont_Shadow_Huge")
     relTitle:SetPoint("TOP", card1, "TOP", 0, -12)
     relTitle:SetTextColor(1, 0.82, 0, 1)
-    relTitle:SetText(L["RELEASE_TITLE"] or "Release 2.5.5")
+    relTitle:SetText(L["RELEASE_TITLE"] or "Release 2.5.6")
     local rName, rHeight, rFlags = relTitle:GetFont()
     if rName then relTitle:SetFont(OxedHub:GetFont(rName), rHeight * 1.1, rFlags) end
 
@@ -1576,8 +1703,8 @@ function UI:CreateDashboardTab()
     -- looked like nothing had changed. Keep it to what is actually new.
     local relLines = {
         L["•  Winter Veil: the window is dressed for the holiday."],
-        L["•  Buff Reminder: smarter, with full Forever support."],
-        L["•  Mount Spy: a smaller window, the list folds away."],
+        L["•  Let it snow! Snow over the screen for Winter Veil."],
+        L["•  Leveling Finds: gear by your spec, dungeon loot too."],
         L["•  Sounds and animations live in their own two packs."],
         L["•  Grab either pack from CurseForge:"],
     }
@@ -4161,6 +4288,97 @@ function UI:CreateModulesTab()
     tab:Hide()
 end
 
+-- The Snowfall rows of the Settings page, under Holiday decoration. A function of
+-- their own: CreateSettingsTab holds 196 of the 200 locals Lua allows a function,
+-- and these seven took it over. Returns the lowest row, for the next one to hang under.
+local function BuildSnowSettings(scrollChild, decorToggle)
+    -- Snowfall over the screen, Modules\Snowfall.lua. Its own switch, apart
+    -- from the window's decoration, and account-wide like it.
+    local Snow = OxedHub.Snowfall
+    local snowToggle = CreateFrame("CheckButton", nil, scrollChild, "UICheckButtonTemplate")
+    snowToggle:SetPoint("TOPLEFT", decorToggle, "BOTTOMLEFT", 0, -26)
+    snowToggle:SetSize(26, 26)
+    snowToggle:SetChecked(Snow ~= nil and Snow:IsEnabled())
+    -- Told by Snowfall after every change, so "Let it snow!" on the main page
+    -- and this box always agree.
+    function snowToggle:Sync()
+        self:SetChecked(Snow ~= nil and Snow:IsEnabled())
+    end
+    UI.snowSettingsToggle = snowToggle
+    snowToggle:SetScript("OnClick", function(self)
+        if Snow then Snow:SetEnabled(self:GetChecked() and true or false) end
+    end)
+
+    local snowLabel = scrollChild:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    snowLabel:SetPoint("LEFT", snowToggle, "RIGHT", 4, 0)
+    snowLabel:SetText(L["Snowfall on screen"])
+    snowLabel:SetTextColor(1, 1, 1, 1)
+
+    local snowDesc = scrollChild:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    snowDesc:SetPoint("TOPLEFT", snowToggle, "BOTTOMLEFT", 26, -2)
+    snowDesc:SetWidth(540)
+    snowDesc:SetJustifyH("LEFT")
+    snowDesc:SetText(L["Light snow over the screen during the Feast of Winter Veil. It falls behind every window and bar."])
+
+    local snowAmountLabel = scrollChild:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    snowAmountLabel:SetPoint("TOPLEFT", snowDesc, "BOTTOMLEFT", 0, -10)
+    snowAmountLabel:SetText(L["Amount of snow"])
+    snowAmountLabel:SetTextColor(1, 0.82, 0, 1)
+
+    local savedSnow = Snow and Snow:GetAmount() or 100
+    local snowSlider
+    if MinimalSliderWithSteppersMixin and CreateMinimalSliderFormatter then
+        snowSlider = CreateFrame("Slider", "OxedHubSettingsSnowSlider", scrollChild, "MinimalSliderWithSteppersTemplate")
+        snowSlider:SetPoint("TOPLEFT", snowAmountLabel, "BOTTOMLEFT", 0, -8)
+        snowSlider:SetSize(200, 20)
+        snowSlider:Init(savedSnow, 5, 100, 19, {
+            [MinimalSliderWithSteppersMixin.Label.Right] = CreateMinimalSliderFormatter(
+                MinimalSliderWithSteppersMixin.Label.Right,
+                function(val)
+                    return WHITE_FONT_COLOR:WrapTextInColorCode(math.floor((tonumber(val) or 0) + 0.5) .. "%")
+                end
+            ),
+        })
+        snowSlider:RegisterCallback(MinimalSliderWithSteppersMixin.Event.OnValueChanged, function(_, value)
+            if Snow and not snowSlider.syncing then Snow:SetAmount(value) end
+        end)
+    else
+        snowSlider = CreateFrame("Slider", "OxedHubSettingsSnowSlider", scrollChild, "OptionsSliderTemplate")
+        snowSlider:SetPoint("TOPLEFT", snowAmountLabel, "BOTTOMLEFT", 4, -14)
+        snowSlider:SetWidth(180)
+        snowSlider:SetMinMaxValues(5, 100)
+        snowSlider:SetValueStep(5)
+        snowSlider:SetObeyStepOnDrag(true)
+        local snowLow = _G["OxedHubSettingsSnowSliderLow"]
+        local snowHigh = _G["OxedHubSettingsSnowSliderHigh"]
+        local snowText = _G["OxedHubSettingsSnowSliderText"]
+        if snowLow then snowLow:SetText("5%") end
+        if snowHigh then snowHigh:SetText("100%") end
+        if snowText then snowText:SetText("") end
+
+        local snowValue = scrollChild:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        snowValue:SetPoint("LEFT", snowSlider, "RIGHT", 14, 0)
+        snowSlider:SetScript("OnValueChanged", function(_, value)
+            value = math.floor((tonumber(value) or 0) + 0.5)
+            snowValue:SetText(value .. "%")
+            if Snow and not snowSlider.syncing then Snow:SetAmount(value) end
+        end)
+        snowSlider:SetValue(savedSnow)
+        snowValue:SetText(savedSnow .. "%")
+    end
+
+    -- Follows the slider on the main page, quietly (see `syncing` above).
+    function snowSlider:Sync()
+        if not Snow then return end
+        self.syncing = true
+        pcall(self.SetValue, self, Snow:GetAmount())
+        self.syncing = nil
+    end
+    UI.snowSettingsSlider = snowSlider
+
+    return snowSlider
+end
+
 -- Create Settings tab
 function UI:CreateSettingsTab()
     local tab = CreateFrame("Frame", nil, contentArea)
@@ -4201,7 +4419,7 @@ function UI:CreateSettingsTab()
     local scrollWidth = scrollFrame:GetWidth()
     if scrollWidth <= 0 then scrollWidth = 600 end -- Fallback for initial load
     scrollChild:SetWidth(scrollWidth)
-    scrollChild:SetHeight(1060) 
+    scrollChild:SetHeight(1170) 
     scrollFrame:SetScrollChild(scrollChild)
     tab.scrollChild = scrollChild
 
@@ -4508,7 +4726,7 @@ function UI:CreateSettingsTab()
     decorDesc:SetText(L["SETTINGS_RING_HOLIDAY_DESC"]
         or "Dresses the window for the holiday running in the game.")
 
-    local accessibilitySection = CreateSettingsSectionHeader(scrollChild, decorDesc, "BOTTOMLEFT", -40, -22, L["SETTINGS_SECTION_ACCESSIBILITY"])
+    local accessibilitySection = CreateSettingsSectionHeader(scrollChild, BuildSnowSettings(scrollChild, decorToggle), "BOTTOMLEFT", -40, -22, L["SETTINGS_SECTION_ACCESSIBILITY"])
 
     -- Text Size Offset
     local textSizeLabel = scrollChild:CreateFontString(nil, "OVERLAY", "GameFontNormal")

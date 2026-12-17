@@ -111,6 +111,7 @@ Events.EVENTS = {
         from   = { month = 12, day = 15 },
         to     = { month = 1,  day = 2 },
         guide  = "https://www.wowhead.com/event=141/feast-of-winter-veil",
+        snow   = true,   -- light snow over the screen, Modules\Snowfall.lua
         caption = { target = "window", point = "BOTTOM", relPoint = "BOTTOM", x = 100, y = 11 },
         -- Everything hangs on the window, the sidebar's pieces too: the raised
         -- frame over the sidebar would sit above the module options windows.
@@ -232,7 +233,12 @@ end
 
 function Events:GetActive()
     if not self:IsEnabled() then return nil end
+    return self:GetRunning()
+end
 
+-- The event running today, whether or not the window is being dressed for it.
+-- Snowfall (Modules\Snowfall.lua) has its own switch and asks this instead.
+function Events:GetRunning()
     -- Held for this session only, from /oxdecor <name>: the art has to be
     -- checked in September as well as on the night itself.
     if self.preview then

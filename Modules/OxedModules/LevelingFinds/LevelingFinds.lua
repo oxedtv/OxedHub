@@ -45,6 +45,7 @@ local DEFAULTS = {
     bisAlert      = true,   -- say when a new best item for a slot can be had at this level
     bisSound      = "None", -- and play this with it
     bisToasts     = true,   -- and a card on screen that stays until closed
+    panelMarks    = true,   -- arrows on the character window's slots when an upgrade can be had
     point = "CENTER", x = 0, y = 0,
 }
 
@@ -53,6 +54,8 @@ local running = false
 local window, optionsWindow
 local HideToasts            -- set with the notifications, used by the options above them
 local minimapIcon, MinimapIcon, ShowOptions, Refresh
+local WeightChoices         -- set with the scoring, used by the options
+local PanelMarks            -- set with the character window marks, used by the options and Start
 local events = CreateFrame("Frame")
 
 local function Data() return OxedHub.LevelingFindsData or {} end
@@ -60,6 +63,26 @@ local function Data() return OxedHub.LevelingFindsData or {} end
 -- ── Helpers ─────────────────────────────────────────────────────────────────
 
 local function Secret(v) return issecretvalue and issecretvalue(v) or false end
+
+-- GetItemInfo, remembered for the session once the game has answered.
+-- ⚠ Asking for hundreds of dungeon items made the client drop earlier ones
+--   from its cache, so an item could read as unknown on one refresh and known
+--   on the next: Best now swapped items back and forth by itself. An item's
+--   info does not change, so the first full answer is kept.
+local GameItemInfo
+do
+    local known = {}
+    local function Pack(...) return { n = select("#", ...), ... } end
+    GameItemInfo = function(item)
+        local real = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+        if item == nil or Secret(item) then return real(item) end
+        local r = known[item]
+        if r then return unpack(r, 1, r.n) end
+        r = Pack(real(item))
+        if type(r[4]) == "number" and type(r[2]) == "string" and not Secret(r[2]) then known[item] = r end
+        return unpack(r, 1, r.n)
+    end
+end
 
 local function PlayerFaction()
     local ok, f = pcall(UnitFactionGroup, "player")
@@ -390,7 +413,7 @@ local function OpenJournal(e)
 end
 
 local function ItemInfo(itemID)
-    local fn = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local fn = GameItemInfo
     if not (fn and itemID) then return nil end
     local ok, name, _, quality, _, reqLevel, _, _, _, _, icon = pcall(fn, itemID)
     if not ok then return nil end
@@ -538,7 +561,7 @@ local function EquippedLevel(slot)
         local okL, lv = pcall(C_Item.GetDetailedItemLevelInfo, link)
         if okL and type(lv) == "number" then return lv end
     end
-    local fn = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local fn = GameItemInfo
     local okI, _, _, _, ilvl = pcall(fn, link)
     return (okI and type(ilvl) == "number") and ilvl or 0
 end
@@ -546,28 +569,103 @@ end
 -- ── Scoring by stats ────────────────────────────────────────────────────────
 -- Item level says how strong an item is, not whether its stats are yours: a
 -- cloth robe "of the Whale" outranks a mage's Intellect robe a level lower.
--- So each item gets a score, its stats times what they are worth to a role,
--- and the gain is the difference in score. The weights are rough leveling
--- values, the same for every level; they rank items, they are not a sim.
+-- So each item gets a score, its stats times what they are worth to the
+-- character's spec, and the gain is the difference in score. One point of
+-- the spec's main stat is worth about 1. The weights rank items; they are
+-- not a sim.
+--
+-- On Forever the spec comes from the talent tree with the most points (or
+-- the player's pick in the options). The main game, where this module does
+-- not run but Roll Advisor asks the same questions, keeps the five plain
+-- roles below (`legacy`), scored exactly as before.
+--
+-- ⚠ Forever mixes two kinds of hit, crit, haste, dodge, parry and block. The
+--   original items say "+1% hit", Forever's own items "+10 hit rating", and
+--   GetItemStats reports both under the same key with the bare number. Weighed
+--   alike, "+1% hit" counted for less than one Strength. So each is told apart
+--   on the item's own tooltip ("1%" there means percent) and rating is turned
+--   into percent at the character's level: under 60 a point of rating buys
+--   more, as in the expansion the ratings come from. Weights for those stats
+--   are per 1%.
 
 -- The game's stat keys (GetItemStats) -> the short names the weights use.
 local STAT_KEY = {
     ITEM_MOD_STRENGTH_SHORT = "str", ITEM_MOD_AGILITY_SHORT = "agi", ITEM_MOD_STAMINA_SHORT = "sta",
     ITEM_MOD_INTELLECT_SHORT = "int", ITEM_MOD_SPIRIT_SHORT = "spi",
     ITEM_MOD_ATTACK_POWER_SHORT = "ap", ITEM_MOD_MELEE_ATTACK_POWER_SHORT = "ap",
-    ITEM_MOD_RANGED_ATTACK_POWER_SHORT = "ap",
-    ITEM_MOD_SPELL_POWER_SHORT = "sp", ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = "sp",
+    ITEM_MOD_RANGED_ATTACK_POWER_SHORT = "rap", ITEM_MOD_FERAL_ATTACK_POWER_SHORT = "fap",
+    ITEM_MOD_SPELL_POWER_SHORT = "sp", ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = "spdmg",
     ITEM_MOD_SPELL_HEALING_DONE_SHORT = "heal",
-    ITEM_MOD_ARCANE_DAMAGE_DONE_SHORT = "school", ITEM_MOD_FIRE_DAMAGE_DONE_SHORT = "school",
-    ITEM_MOD_FROST_DAMAGE_DONE_SHORT = "school", ITEM_MOD_HOLY_DAMAGE_DONE_SHORT = "school",
-    ITEM_MOD_NATURE_DAMAGE_DONE_SHORT = "school", ITEM_MOD_SHADOW_DAMAGE_DONE_SHORT = "school",
+    ITEM_MOD_ARCANE_DAMAGE_DONE_SHORT = "sd_arcane", ITEM_MOD_FIRE_DAMAGE_DONE_SHORT = "sd_fire",
+    ITEM_MOD_FROST_DAMAGE_DONE_SHORT = "sd_frost", ITEM_MOD_HOLY_DAMAGE_DONE_SHORT = "sd_holy",
+    ITEM_MOD_NATURE_DAMAGE_DONE_SHORT = "sd_nature", ITEM_MOD_SHADOW_DAMAGE_DONE_SHORT = "sd_shadow",
     ITEM_MOD_CRIT_RATING_SHORT = "crit", ITEM_MOD_HIT_RATING_SHORT = "hit",
-    ITEM_MOD_EXPERTISE_RATING_SHORT = "hit", ITEM_MOD_HASTE_RATING_SHORT = "haste",
-    ITEM_MOD_MANA_REGENERATION_SHORT = "mp5",
-    ITEM_MOD_DEFENSE_SKILL_RATING_SHORT = "def", ITEM_MOD_DODGE_RATING_SHORT = "avoid",
-    ITEM_MOD_PARRY_RATING_SHORT = "avoid", ITEM_MOD_BLOCK_RATING_SHORT = "block",
-    ITEM_MOD_BLOCK_VALUE_SHORT = "block",
+    ITEM_MOD_CRIT_MELEE_RATING_SHORT = "crit", ITEM_MOD_HIT_MELEE_RATING_SHORT = "hit",
+    ITEM_MOD_CRIT_RANGED_RATING_SHORT = "crit", ITEM_MOD_HIT_RANGED_RATING_SHORT = "hit",
+    ITEM_MOD_CRIT_SPELL_RATING_SHORT = "scrit", ITEM_MOD_HIT_SPELL_RATING_SHORT = "shit",
+    ITEM_MOD_HASTE_RATING_SHORT = "haste",
+    ITEM_MOD_MANA_REGENERATION_SHORT = "mp5", ITEM_MOD_POWER_REGEN0_SHORT = "mp5",
+    ITEM_MOD_DEFENSE_SKILL_RATING_SHORT = "def", ITEM_MOD_DODGE_RATING_SHORT = "dodge",
+    ITEM_MOD_PARRY_RATING_SHORT = "parry", ITEM_MOD_BLOCK_RATING_SHORT = "block",
+    ITEM_MOD_BLOCK_VALUE_SHORT = "blockv",
     ITEM_MOD_DAMAGE_PER_SECOND_SHORT = "dps", RESISTANCE0_NAME = "armor",
+}
+-- Weights per spec, Forever. `tree`: the talent tree it belongs to (classic
+-- order); `alt`: a second spec of the same tree, never picked automatically
+-- (a druid in Feral is taken for a cat, not a bear). Off-hand weapons count
+-- half their damage per second, as they hit for half.
+local SPECS = {
+    WARRIOR = {
+        { key = "arms", text = "Arms", tree = 1, w = { str = 1, agi = 0.6, sta = 0.5, ap = 0.5, hit = 12, crit = 11, haste = 7, dps_m = 7, armor = 0.01 } },
+        { key = "fury", text = "Fury", tree = 2, w = { str = 1, agi = 0.6, sta = 0.5, ap = 0.5, hit = 14, crit = 11, haste = 7, dps_m = 6, armor = 0.01 } },
+        { key = "prot", text = "Protection (tank)", tree = 3, w = { sta = 1, str = 0.5, agi = 0.6, ap = 0.2, def = 1.2, dodge = 9, parry = 9, block = 6, blockv = 0.3, armor = 0.06, hit = 5, crit = 3, dps_m = 2 } },
+    },
+    PALADIN = {
+        { key = "holy", text = "Holy (healer)", tree = 1, w = { heal = 1, sp = 1, int = 0.9, spi = 0.3, sta = 0.3, mp5 = 2, scrit = 9, haste = 5 } },
+        { key = "prot", text = "Protection (tank)", tree = 2, w = { sta = 1, str = 0.4, agi = 0.4, int = 0.4, sp = 0.5, sd_holy = 0.5, def = 1, dodge = 7, parry = 7, block = 7, blockv = 0.4, armor = 0.06, hit = 5, dps_m = 2, mp5 = 1 } },
+        { key = "ret", text = "Retribution", tree = 3, w = { str = 1, agi = 0.6, int = 0.3, sta = 0.5, spi = 0.1, ap = 0.5, sp = 0.25, sd_holy = 0.25, hit = 11, crit = 10, haste = 7, dps_m = 8, mp5 = 1, armor = 0.01 } },
+    },
+    HUNTER = {
+        { key = "bm", text = "Beast Mastery", tree = 1, w = { agi = 1, ap = 0.5, rap = 0.45, int = 0.35, sta = 0.5, spi = 0.1, hit = 12, crit = 10, haste = 7, dps_r = 9, dps_m = 0.4, mp5 = 0.5, armor = 0.01 } },
+        { key = "mm", text = "Marksmanship", tree = 2, w = { agi = 1, ap = 0.5, rap = 0.45, int = 0.35, sta = 0.5, spi = 0.1, hit = 12, crit = 11, haste = 7, dps_r = 9, dps_m = 0.4, mp5 = 0.5, armor = 0.01 } },
+        { key = "sv", text = "Survival", tree = 3, w = { agi = 1.1, ap = 0.5, rap = 0.45, int = 0.35, sta = 0.6, spi = 0.1, hit = 12, crit = 12, haste = 7, dps_r = 9, dps_m = 0.4, mp5 = 0.5, armor = 0.01 } },
+    },
+    ROGUE = {
+        { key = "assa", text = "Assassination", tree = 1, w = { agi = 1, str = 0.5, ap = 0.5, sta = 0.4, hit = 14, crit = 12, haste = 8, dps_m = 7, armor = 0.01 } },
+        { key = "combat", text = "Combat", tree = 2, w = { agi = 1, str = 0.5, ap = 0.5, sta = 0.4, hit = 15, crit = 11, haste = 8, dps_m = 7, armor = 0.01 } },
+        { key = "sub", text = "Subtlety", tree = 3, w = { agi = 1.1, str = 0.5, ap = 0.5, sta = 0.4, hit = 14, crit = 11, haste = 8, dps_m = 7, armor = 0.01 } },
+    },
+    PRIEST = {
+        { key = "disc", text = "Discipline (healer)", tree = 1, w = { heal = 1, sp = 1, int = 0.7, spi = 0.5, sta = 0.35, mp5 = 1.6, scrit = 7, haste = 5, dps_r = 1 } },
+        { key = "holy", text = "Holy (healer)", tree = 2, w = { heal = 1, sp = 1, int = 0.6, spi = 0.6, sta = 0.3, mp5 = 1.6, scrit = 7, haste = 5, dps_r = 1 } },
+        { key = "shadow", text = "Shadow", tree = 3, w = { sp = 1, spdmg = 1, sd_shadow = 1, int = 0.4, spi = 0.6, sta = 0.5, mp5 = 1, shit = 10, scrit = 4, haste = 6, dps_r = 1.5 } },
+    },
+    SHAMAN = {
+        { key = "ele", text = "Elemental", tree = 1, w = { sp = 1, spdmg = 1, sd_nature = 1, sd_fire = 0.5, sd_frost = 0.3, int = 0.45, spi = 0.2, sta = 0.4, mp5 = 1.2, shit = 9, scrit = 9, haste = 6 } },
+        { key = "enh", text = "Enhancement", tree = 2, w = { str = 1, agi = 0.7, ap = 0.5, int = 0.25, sta = 0.5, sp = 0.15, hit = 12, crit = 11, haste = 7, dps_m = 7, mp5 = 0.5, armor = 0.01 } },
+        { key = "resto", text = "Restoration (healer)", tree = 3, w = { heal = 1, sp = 1, int = 0.7, spi = 0.3, sta = 0.3, mp5 = 2, scrit = 6, haste = 5 } },
+    },
+    MAGE = {
+        { key = "arcane", text = "Arcane", tree = 1, w = { sp = 1, spdmg = 1, sd_arcane = 1, sd_frost = 0.4, int = 0.6, spi = 0.4, sta = 0.4, mp5 = 0.6, shit = 10, scrit = 7, haste = 6, dps_r = 1.5 } },
+        { key = "fire", text = "Fire", tree = 2, w = { sp = 1, spdmg = 1, sd_fire = 1, int = 0.5, spi = 0.3, sta = 0.4, mp5 = 0.6, shit = 10, scrit = 9, haste = 6, dps_r = 1.5 } },
+        { key = "frost", text = "Frost", tree = 3, w = { sp = 1, spdmg = 1, sd_frost = 1, int = 0.5, spi = 0.3, sta = 0.45, mp5 = 0.6, shit = 10, scrit = 7, haste = 6, dps_r = 1.5 } },
+    },
+    WARLOCK = {
+        { key = "aff", text = "Affliction", tree = 1, w = { sp = 1, spdmg = 1, sd_shadow = 1, int = 0.35, spi = 0.25, sta = 0.6, mp5 = 0.5, shit = 10, scrit = 4, haste = 6, dps_r = 1.5 } },
+        { key = "demo", text = "Demonology", tree = 2, w = { sp = 1, spdmg = 1, sd_shadow = 1, sd_fire = 0.5, int = 0.35, spi = 0.25, sta = 0.65, mp5 = 0.5, shit = 10, scrit = 5, haste = 6, dps_r = 1.5 } },
+        { key = "destro", text = "Destruction", tree = 3, w = { sp = 1, spdmg = 1, sd_shadow = 1, sd_fire = 0.7, int = 0.35, spi = 0.2, sta = 0.5, mp5 = 0.5, shit = 10, scrit = 8, haste = 6, dps_r = 1.5 } },
+    },
+    DRUID = {
+        { key = "balance", text = "Balance", tree = 1, w = { sp = 1, spdmg = 1, sd_nature = 1, sd_arcane = 1, int = 0.45, spi = 0.35, sta = 0.4, mp5 = 1, shit = 9, scrit = 8, haste = 6 } },
+        { key = "cat", text = "Feral (cat)", tree = 2, w = { agi = 1, str = 1, ap = 0.5, fap = 0.5, sta = 0.5, hit = 12, crit = 11, haste = 7, armor = 0.01 } },
+        { key = "bear", text = "Feral (bear tank)", tree = 2, alt = true, w = { sta = 1, agi = 0.8, str = 0.5, ap = 0.2, fap = 0.2, armor = 0.1, def = 1, dodge = 10, hit = 4, crit = 3 } },
+        { key = "resto", text = "Restoration (healer)", tree = 3, w = { heal = 1, sp = 1, int = 0.6, spi = 0.6, sta = 0.3, mp5 = 1.6, scrit = 6, haste = 5 } },
+    },
+}
+-- Before any talent point: what most characters of the class level as.
+local DEFAULT_SPEC = {
+    WARRIOR = "arms", PALADIN = "ret", HUNTER = "mm", ROGUE = "combat", PRIEST = "shadow",
+    SHAMAN = "enh", MAGE = "frost", WARLOCK = "aff", DRUID = "cat",
 }
 
 local WEIGHTS = {
@@ -586,32 +684,214 @@ local CLASS_ROLE = {
     MAGE = "caster", PRIEST = "caster", WARLOCK = "caster", EVOKER = "caster",
 }
 
-local function StatsFn() return (C_Item and C_Item.GetItemStats) or GetItemStats end
+-- GetItemStats, kept per link for the same reason as GameItemInfo.
+local StatsFn
+do
+    local known = {}
+    local function Stats(link)
+        local r = known[link]
+        if r then return r end
+        local real = (C_Item and C_Item.GetItemStats) or GetItemStats
+        r = real(link)
+        if type(r) == "table" and next(r) ~= nil then known[link] = r end
+        return r
+    end
+    StatsFn = function()
+        if not ((C_Item and C_Item.GetItemStats) or GetItemStats) then return nil end
+        return Stats
+    end
+end
 
--- The weights in use, or nil for "compare item levels".
+local function SpecList(cls) return cls and SPECS[cls] or nil end
+
+local function SpecByKey(cls, key)
+    for _, s in ipairs(SpecList(cls) or {}) do
+        if s.key == key then return s end
+    end
+    return nil
+end
+
+local CurrentSpec
+do
+-- The talent tree with the most points, or nil before the first point.
+-- GetTalentTabInfo answers (name, icon, points, ...) on the classic clients
+-- and (id, name, description, icon, points, ...) on later ones.
+local talentAt, talentTree = -100, nil
+local function MainTree()
+    local now = GetTime()
+    if now - talentAt < 10 then return talentTree end
+    talentAt, talentTree = now, nil
+    if not (GetNumTalentTabs and GetTalentTabInfo) then return nil end
+    local okN, n = pcall(GetNumTalentTabs)
+    if not okN or type(n) ~= "number" or Secret(n) then return nil end
+    local most = 0
+    for tab = 1, n do
+        local ok, _, _, third, _, fifth = pcall(GetTalentTabInfo, tab)
+        local points = 0
+        if ok then
+            if type(third) == "number" and not Secret(third) then points = third
+            elseif type(fifth) == "number" and not Secret(fifth) then points = fifth end
+        end
+        if points > most then most, talentTree = points, tab end
+    end
+    return talentTree
+end
+
+-- The spec the weights follow: the player's pick, else the talents, else the
+-- class's usual leveling spec.
+CurrentSpec = function(cls)
+    local list = SpecList(cls)
+    if not list then return nil end
+    local pick = settings and settings.weights
+    local chosen = type(pick) == "string" and SpecByKey(cls, pick)
+    if chosen then return chosen end
+    local tree = MainTree()
+    if tree then
+        for _, s in ipairs(list) do
+            if s.tree == tree and not s.alt then return s end
+        end
+    end
+    return SpecByKey(cls, DEFAULT_SPEC[cls]) or list[1]
+end
+end
+
+-- The weights in use, or nil for "compare item levels". A table handed out
+-- as it is (Dungeon Guide gives it back to Value and Worn).
 local function WeightSet()
     if not StatsFn() then return nil end
     local pick = settings and settings.weights or "auto"
     if pick == "ilvl" then return nil end
-    if pick == "auto" then
-        local ok, _, cls = pcall(UnitClass, "player")
-        pick = (ok and not Secret(cls) and CLASS_ROLE[cls]) or "str"
+    local ok, _, cls = pcall(UnitClass, "player")
+    if not ok or Secret(cls) then cls = nil end
+    if not OxedHub.IsMainline then
+        local spec = CurrentSpec(cls)
+        if spec then return { w = spec.w, spec = spec } end
     end
-    return WEIGHTS[pick]
+    local role = WEIGHTS[pick] and pick or (cls and CLASS_ROLE[cls]) or "str"
+    return { w = WEIGHTS[role], legacy = true }
 end
 
+local function EquipLocOf(link)
+    local fn = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    if not (fn and link) then return nil end
+    local ok, _, _, _, loc = pcall(fn, link)
+    return ok and loc or nil
+end
+
+local ItemScore
+do
+-- The plain roles (main game) read the old, coarser names.
+local LEGACY_NAME = {
+    rap = "ap", fap = "ap", spdmg = "sp", sd_arcane = "school", sd_fire = "school", sd_frost = "school",
+    sd_holy = "school", sd_nature = "school", sd_shadow = "school", scrit = "crit", shit = "hit",
+    dodge = "avoid", parry = "avoid", blockv = "block",
+}
+
+-- Rating for 1% at level 60 (defense: rating for one point of defense).
+local RATING_AT_60 = { hit = 10, shit = 8, crit = 14, scrit = 14, haste = 10, dodge = 12, parry = 15, block = 5 }
+local function RatingFactor(level)
+    level = math.max(1, math.min(60, math.floor(tonumber(level) or 60)))
+    return math.max(2, level - 8) / 52
+end
+
+-- An item's tooltip as one string, to read "1%" from. Nil while the game has
+-- not loaded the item (it is asked again next time, not remembered empty).
+local tipCache, tipCount = {}, 0
+local function TooltipText(link)
+    local known = tipCache[link]
+    if known ~= nil then return known end
+    if not (C_TooltipInfo and C_TooltipInfo.GetHyperlink) then return nil end
+    local ok, data = pcall(C_TooltipInfo.GetHyperlink, link)
+    if not ok or type(data) ~= "table" or type(data.lines) ~= "table" or #data.lines < 2 then return nil end
+    local parts = {}
+    for _, line in ipairs(data.lines) do
+        local t = line.leftText
+        if type(t) == "string" and not Secret(t) then parts[#parts + 1] = t end
+    end
+    if tipCount > 3000 then
+        wipe(tipCache)
+        tipCount = 0
+    end
+    tipCount = tipCount + 1
+    local text = " " .. table.concat(parts, "\n") .. " "
+    tipCache[link] = text
+    return text
+end
+
+-- Is this amount a percent ("+1% hit") rather than rating? With no tooltip to
+-- read, a small number is taken for a percent: those items give 1 to 3.
+local function IsPercent(text, amount)
+    if not text then return amount <= 3 end
+    local n = (amount == math.floor(amount)) and ("%d"):format(amount) or (tostring(amount):gsub("%.", "%%."))
+    return text:find("[^%d%.]" .. n .. "%%") ~= nil
+end
+
+local RANGED_LOC = { INVTYPE_RANGED = true, INVTYPE_RANGEDRIGHT = true, INVTYPE_THROWN = true }
+
 -- An item link's score under the weights, or nil when the game has no stats
--- for it yet.
-local function ItemScore(link, weights)
-    if type(link) ~= "string" or Secret(link) then return nil end
+-- for it yet. `slot`: the inventory slot it would go in; 17 (off hand) counts
+-- a weapon's damage at half. The second result is false when the answer may
+-- still change (the tooltip, to tell "1%" from rating, has not loaded).
+local function Compute(link, weights, slot)
     local ok, stats = pcall(StatsFn(), link)
     if not ok or type(stats) ~= "table" then return nil end
+    local w = weights.w or {}
     local score = 0
+    if weights.legacy then
+        for key, amount in pairs(stats) do
+            local name = STAT_KEY[key]
+            local weight = name and w[LEGACY_NAME[name] or name]
+            if weight and type(amount) == "number" and not Secret(amount) then score = score + amount * weight end
+        end
+        return score, true
+    end
+    local factor = RatingFactor(weights.level or PlayerLevel() or 60)
+    local ranged = slot == 18 or RANGED_LOC[EquipLocOf(link) or ""] or false
+    local text          -- read once, and only when a percent-or-rating stat is there
+    local school = 0    -- spell damage of one school: only the best one counts
     for key, amount in pairs(stats) do
-        local w = weights[STAT_KEY[key] or ""]
-        if w and type(amount) == "number" and not Secret(amount) then score = score + amount * w end
+        local name = STAT_KEY[key]
+        if name and type(amount) == "number" and not Secret(amount) then
+            local base = RATING_AT_60[name]
+            if base then
+                if text == nil then text = TooltipText(link) or false end
+                local pct = IsPercent(text or nil, amount) and amount or amount / (base * factor)
+                score = score + (w[name] or 0) * pct
+            elseif name == "dps" then
+                local weight = ranged and (w.dps_r or 0) or (w.dps_m or 0)
+                score = score + weight * amount * ((slot == 17) and 0.5 or 1)
+            elseif name:sub(1, 3) == "sd_" then
+                school = math.max(school, (w[name] or 0) * amount)
+            else
+                score = score + (w[name] or 0) * amount
+            end
+        end
+    end
+    return score + school, text ~= false
+end
+
+-- Scores are kept: the Gear page, Best now, the character window and every
+-- tooltip ask for the same few hundred items over and over, and reading
+-- stats and tooltips for all of them each refresh made the window stutter.
+-- Kept per weight table and level (ratings are worth more at low level).
+local scoreCache, cacheW, cacheLevel, cacheCount = {}, nil, nil, 0
+ItemScore = function(link, weights, slot)
+    if type(link) ~= "string" or Secret(link) or type(weights) ~= "table" then return nil end
+    local level = weights.level or PlayerLevel()
+    if weights.w ~= cacheW or level ~= cacheLevel or cacheCount > 4000 then
+        wipe(scoreCache)
+        cacheW, cacheLevel, cacheCount = weights.w, level, 0
+    end
+    local key = slot == 17 and (link .. "#17") or (slot == 18 and (link .. "#18")) or link
+    local known = scoreCache[key]
+    if known then return known end
+    local score, final = Compute(link, weights, slot)
+    if score and final then
+        scoreCache[key] = score
+        cacheCount = cacheCount + 1
     end
     return score
+end
 end
 
 -- ── What is worn, hands counted together ────────────────────────────────────
@@ -629,19 +909,12 @@ local function WornLink(slot)
     return worn
 end
 
-local function EquipLocOf(link)
-    local fn = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
-    if not (fn and link) then return nil end
-    local ok, _, _, _, loc = pcall(fn, link)
-    return ok and loc or nil
-end
-
 -- The value worn in one slot (score, or item level), nil when unknown.
 local function SlotValue(slot, weights)
     local worn = WornLink(slot)
     if weights then
         if not worn then return 0, nil end
-        return ItemScore(worn, weights), worn
+        return ItemScore(worn, weights, slot), worn
     end
     return EquippedLevel(slot), worn
 end
@@ -671,16 +944,65 @@ local function WornValue(slots, equipLoc, weights)
     return worst or 0, worstLink
 end
 
+-- By score, slot by slot: a one-hand weapon is worth less in the off hand
+-- (half its damage), so it is set against each slot it fits with the value it
+-- would have there, and the bigger gain wins. Returns gain, the value it
+-- replaces, that item's link and its own value; false when it can never be an
+-- upgrade (an off hand beside a worn two-hander), nil when a value is unknown.
+local function LinkGain(link, slots, weights, equipLoc)
+    local twoHandWorn = EquipLocOf(WornLink(16)) == "INVTYPE_2HWEAPON"
+    if equipLoc == "INVTYPE_2HWEAPON" and not twoHandWorn then
+        local new = ItemScore(link, weights, 16)
+        local have, haveLink = WornValue(slots, equipLoc, weights)
+        if new == nil or not have then return nil end
+        return new - have, have, haveLink, new
+    end
+    if twoHandWorn then
+        if OFFHAND_LOC[equipLoc] then return false end
+        if equipLoc == "INVTYPE_WEAPON" then slots = { 16 } end
+    end
+    local gain, have, haveLink, new
+    for _, s in ipairs(slots) do
+        local n = ItemScore(link, weights, s)
+        local h, hl = SlotValue(s, weights)
+        if n == nil or h == nil then return nil end
+        if not gain or n - h > gain then gain, have, haveLink, new = n - h, h, hl, n end
+    end
+    if not gain then return nil end
+    return gain, have, haveLink, new
+end
+
 -- The gain in score over what it would replace, or nil when a score is
 -- missing on either side or it can never be an upgrade.
 local function ScoreGain(itemID, slots, weights, equipLoc)
-    local fn = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local fn = GameItemInfo
     local ok, _, link = pcall(fn, itemID)
-    local new = ok and ItemScore(link, weights) or nil
-    if not new then return nil end
-    local have = WornValue(slots, equipLoc, weights)
-    if not have then return nil end
-    return new - have
+    if not ok or type(link) ~= "string" then return nil end
+    local gain = LinkGain(link, slots, weights, equipLoc)
+    return gain or nil
+end
+
+-- Whether the character can hold a weapon in the off hand. The game's own
+-- answer where it gives one (warriors learn it at 20), else by class.
+local function DualWields()
+    local DUAL_CLASS = { WARRIOR = true, ROGUE = true, HUNTER = true }
+    if CanDualWield then
+        local ok, v = pcall(CanDualWield)
+        if ok and not Secret(v) then return (v and v ~= 0) and true or false end
+    end
+    local ok, _, cls = pcall(UnitClass, "player")
+    return ok and not Secret(cls) and DUAL_CLASS[cls] or false
+end
+
+-- The slots an item can go in for this character: on Forever a one-hand
+-- weapon goes in the off hand only for those who dual wield, and an off-hand
+-- weapon not at all without it. Nil: it has no slot.
+local function SlotsFor(equipLoc)
+    local slots = INVSLOTS[equipLoc]
+    if not slots or OxedHub.IsMainline then return slots end
+    if equipLoc == "INVTYPE_WEAPON" and not DualWields() then return { 16 } end
+    if equipLoc == "INVTYPE_WEAPONOFFHAND" and not DualWields() then return nil end
+    return slots
 end
 
 -- The weapons the player wants suggested: "any", "two" (two-handers only) or
@@ -723,12 +1045,12 @@ end
 -- "bag", or the gain (a number above 0: in score, or in item levels when
 -- comparing those), or nil.
 local function Upgrade(itemID)
-    local fn = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local fn = GameItemInfo
     if not (fn and itemID) then return nil end
     local ok, _, _, _, ilvl, req, _, _, _, equipLoc, _, _, itemClass, sub = pcall(fn, itemID)
     if not ok or type(ilvl) ~= "number" then return nil end
     if equipLoc == "INVTYPE_BAG" then return "bag" end
-    local slots = INVSLOTS[equipLoc]
+    local slots = SlotsFor(equipLoc)
     if not slots then return nil end
     local level = PlayerLevel()
     if level and type(req) == "number" and req > level + (settings.ahead or 3) then return nil end
@@ -747,6 +1069,32 @@ local function Upgrade(itemID)
     return gain > 0 and gain or nil
 end
 
+-- The choices for "An upgrade is". On Forever: by talents, each spec of the
+-- character's class, or item level. A role saved by an older version reads
+-- as "by talents" (CurrentSpec ignores it).
+WeightChoices = function()
+    local ok, _, cls = pcall(UnitClass, "player")
+    local list = (not OxedHub.IsMainline and ok and not Secret(cls)) and SpecList(cls) or nil
+    if not list then
+        return {
+            { value = "auto",   text = "Better stats for your class" },
+            { value = "str",    text = "Better for Strength melee" },
+            { value = "agi",    text = "Better for Agility melee or ranged" },
+            { value = "caster", text = "Better for a damage caster" },
+            { value = "healer", text = "Better for a healer" },
+            { value = "tank",   text = "Better for a tank" },
+            { value = "ilvl",   text = "A higher item level" },
+        }
+    end
+    local out = { { value = "auto", text = "Better for my talents" } }
+    for _, s in ipairs(list) do out[#out + 1] = { value = s.key, text = s.text } end
+    out[#out + 1] = { value = "ilvl", text = "A higher item level" }
+    if settings and settings.weights ~= "auto" and settings.weights ~= "ilvl" and not SpecByKey(cls, settings.weights) then
+        settings.weights = "auto"
+    end
+    return out
+end
+
 -- The same scoring for other modules (Dungeon Guide's BiS page): the weights
 -- the player chose here, an item's value under them (item level without
 -- weights) and the value worn in a slot. Works with this module switched off.
@@ -757,10 +1105,11 @@ OxedHub.LevelingFindsGear = {
     PlayerClass = PlayerClass,
     -- An item's value, or nil while the game has not loaded it.
     Value = function(itemID, weights)
-        local fn = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+        local fn = GameItemInfo
         local ok, _, link, _, ilvl = pcall(fn, itemID)
         if not ok or type(ilvl) ~= "number" then return nil end
-        if weights then return ItemScore(link, weights) end
+        -- An off-hand weapon can only go in the off hand: half its damage.
+        if weights then return ItemScore(link, weights, EquipLocOf(link) == "INVTYPE_WEAPONOFFHAND" and 17 or nil) end
         return ilvl
     end,
     Worn = function(slot, weights) return (SlotValue(slot, weights)) end,
@@ -906,6 +1255,7 @@ local GROUP_OF = {
 local SLOT_LABEL = {
     head = "Head", neck = "Neck", shoulder = "Shoulder", back = "Back", chest = "Chest", wrist = "Wrist",
     hands = "Hands", waist = "Waist", legs = "Legs", feet = "Feet", finger = "Rings", trinket = "Trinkets",
+    finger2 = "Rings", trinket2 = "Trinkets",
     mainhand = "Main hand", offhand = "Off hand", ranged = "Ranged", bags = "Bags",
     all = "Best for me", wish = "Wishlist", bis = "Best now",
 }
@@ -945,7 +1295,7 @@ local function ClassSetText()
 end
 
 local function FullInfo(itemID)
-    local fn = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local fn = GameItemInfo
     if not (fn and itemID) then return nil end
     local ok, name, _, quality, ilvl, req, _, _, _, equipLoc, icon, _, itemClass, sub = pcall(fn, itemID)
     if not ok or not name then return nil end
@@ -953,8 +1303,41 @@ local function FullInfo(itemID)
              equipLoc = equipLoc, icon = icon, itemClass = itemClass, sub = sub }
 end
 
+-- Dungeon loot from Dungeon Guide's lists (ForeverGuide.lua, ForeverLoot.lua),
+-- read straight from their tables, so it works with that module off.
+-- ⚠ Forever's own dungeon journal is empty: before this, the Gear page on
+--   Forever held quest rewards only. Raids are left out: this is a leveling
+--   list. Built once; entries look like the journal's, plus `book`.
+local bookItems
+local function BookItems()
+    if bookItems then return bookItems end
+    bookItems = {}
+    local seen = {}
+    for _, list in ipairs({ OxedHub.DungeonGuideBook or {}, OxedHub.DungeonGuideForever or {} }) do
+        for _, d in ipairs(list) do
+            if type(d) == "table" and type(d.name) == "string" and not d.raid then
+                for _, b in ipairs(type(d.bosses) == "table" and d.bosses or {}) do
+                    local chance = type(b.chance) == "table" and b.chance or nil
+                    for _, id in ipairs(type(b.items) == "table" and b.items or {}) do
+                        if type(id) == "number" and not seen[id] then
+                            seen[id] = true
+                            bookItems[#bookItems + 1] = {
+                                itemID = id, boss = b.name, dungeon = d.name, book = true,
+                                min = tonumber(d.min), max = tonumber(d.max),
+                                chance = chance and tonumber(chance[id]) or nil,
+                            }
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return bookItems
+end
+
 -- Every known item with where it comes from, the first source found wins.
-local function Sources(faction)
+-- With a level, dungeons far from it are skipped before any item is looked up.
+local function Sources(faction, level)
     local list, seen = {}, {}
     local rewards, shipped = settings.rewards or {}, OxedHub.LevelingFindsRewards or {}
     for _, q in ipairs(Data().quests or {}) do
@@ -976,7 +1359,59 @@ local function Sources(faction)
             list[#list + 1] = { itemID = e.itemID, journal = e }
         end
     end
+    local ahead = settings.ahead or 3
+    local everything = settings.showAll or not level
+    for _, e in ipairs(BookItems()) do
+        if not seen[e.itemID] and (everything
+            or ((e.min or 0) <= level + ahead + 2 and (e.max or 99) >= level - 12)) then
+            seen[e.itemID] = true
+            list[#list + 1] = { itemID = e.itemID, journal = e }
+        end
+    end
     return list
+end
+
+-- Rings and trinkets come in pairs: the two best different ones are both
+-- worth having, kept as best[group] and best[group .. "2"]. The second counts
+-- only when it beats the better of the two worn, since the first takes the
+-- weaker one's place.
+local PAIRED = { finger = { 11, 12 }, trinket = { 13, 14 } }
+local KeepBest, TrimSeconds
+do
+local function PairSpread(group)
+    local p = PAIRED[group]
+    if not p then return 0 end
+    local w = WeightSet()
+    local a, b = SlotValue(p[1], w), SlotValue(p[2], w)
+    if type(a) ~= "number" or type(b) ~= "number" then return 0 end
+    return math.abs(a - b)
+end
+KeepBest = function(best, group, entry)
+    local first = best[group]
+    if not first or entry.gain > first.gain then
+        if PAIRED[group] and first then
+            local second = best[group .. "2"]
+            if not second or first.gain > second.gain then best[group .. "2"] = first end
+        end
+        best[group] = entry
+    elseif PAIRED[group] and first.itemID ~= entry.itemID then
+        local second = best[group .. "2"]
+        if not second or entry.gain > second.gain then best[group .. "2"] = entry end
+    end
+end
+TrimSeconds = function(best)
+    for group in pairs(PAIRED) do
+        local second = best[group .. "2"]
+        if second and second.gain - PairSpread(group) <= 0.1 then best[group .. "2"] = nil end
+    end
+end
+end
+
+-- The level an item belongs at: its own requirement, but never under the
+-- quest that gives it (a trinket with no requirement from a level 55 quest)
+-- or the dungeon it drops in.
+local function NeedLevel(info, src)
+    return math.max(1, info.req, (src.quest and src.quest[2]) or (src.journal and src.journal.min) or 0)
 end
 
 -- Rows for the chosen slot, and the number of upgrades per slot for the badges.
@@ -999,12 +1434,10 @@ local function GearRows(level, faction, spot)
     -- The best item per slot that can be had right now: an upgrade whose
     -- quest and own requirement are at or under the character's level.
     local bestBy = {}
-    for _, src in ipairs(Sources(faction)) do
+    for _, src in ipairs(Sources(faction, level)) do
         local info = FullInfo(src.itemID)
         if info then
-            -- The level it belongs at: the item's own requirement, but never under
-            -- the quest that gives it (a trinket with no requirement from a level 55 quest).
-            local need = math.max(1, info.req, (src.quest and src.quest[2]) or 0)
+            local need = NeedLevel(info, src)
             local group = GROUP_OF[info.equipLoc]
             local usable = group == "bags"
                 or (group and UsableAny(info.itemClass, info.sub, info.equipLoc, math.max(level or 1, need)))
@@ -1016,9 +1449,7 @@ local function GearRows(level, faction, spot)
                 if gain and group then counts[group] = (counts[group] or 0) + 1 end
                 local now = own and group and group ~= "bags" and level and need <= level
                     and type(gain) == "number" and gain > 0
-                if now and (not bestBy[group] or gain > bestBy[group].gain) then
-                    bestBy[group] = { gain = gain, itemID = src.itemID }
-                end
+                if now then KeepBest(bestBy, group, { gain = gain, itemID = src.itemID }) end
                 local keep
                 if pick == "wish" then keep = wish[src.itemID]
                 elseif pick == "bis" then keep = now
@@ -1032,8 +1463,15 @@ local function GearRows(level, faction, spot)
                         line = (L["Quest: %s"]):format(q[1]) .. (q[4] ~= "" and ("   " .. (L["Start: %s"]):format(q[4])) or "")
                         place = PlaceText(loc)
                     else
-                        line = (L["%s, in %s"]):format(src.journal.boss or "?", src.journal.dungeon or "?")
-                        place = L["Loot from the dungeon journal"]
+                        local j = src.journal
+                        line = (L["%s, in %s"]):format(j.boss or "?", j.dungeon or "?")
+                        if j.book and j.chance then
+                            place = (L["Dungeon loot, %d%% drop chance"]):format(j.chance)
+                        elseif j.book then
+                            place = L["Dungeon loot"]
+                        else
+                            place = L["Loot from the dungeon journal"]
+                        end
                     end
                     -- Why it cannot be had or worn yet, for the character's own class.
                     if own and group ~= "bags" then
@@ -1059,13 +1497,15 @@ local function GearRows(level, faction, spot)
             end
         end
     end
+    TrimSeconds(bestBy)
     local slots = 0
     for _ in pairs(bestBy) do slots = slots + 1 end
     counts.bis = slots
     local kept = {}
     for _, row in ipairs(out) do
         local best = row.group and bestBy[row.group]
-        if best and best.itemID == row.itemID then
+        local second = row.group and bestBy[row.group .. "2"]
+        if (best and best.itemID == row.itemID) or (second and second.itemID == row.itemID) then
             row.title = row.title .. "  |cffffd100" .. L["Best now"] .. "|r"
             if pick == "bis" then
                 row.line = L[SLOT_LABEL[row.group] or row.group] .. ". " .. row.line
@@ -1084,19 +1524,19 @@ local function BestNow()
     local level, faction = PlayerLevel(), PlayerFaction()
     local best = {}
     if not level then return best end
-    for _, src in ipairs(Sources(faction)) do
+    for _, src in ipairs(Sources(faction, level)) do
         local info = FullInfo(src.itemID)
         local group = info and GROUP_OF[info.equipLoc]
         if group and group ~= "bags" then
-            local need = math.max(1, info.req, (src.quest and src.quest[2]) or 0)
-            if need <= level then
+            if NeedLevel(info, src) <= level then
                 local gain = Upgrade(src.itemID)
-                if type(gain) == "number" and gain > 0 and (not best[group] or gain > best[group].gain) then
-                    best[group] = { gain = gain, itemID = src.itemID, src = src, name = info.name, quality = info.quality }
+                if type(gain) == "number" and gain > 0 then
+                    KeepBest(best, group, { gain = gain, itemID = src.itemID, src = src, name = info.name, quality = info.quality })
                 end
             end
         end
     end
+    TrimSeconds(best)
     return best, level
 end
 
@@ -1110,7 +1550,7 @@ end
 -- not loaded the item yet. Fields: kind ("gear", "bag", "other", "unknown"),
 -- usable, req, tooHigh, byStats, new, worn, gain, wornLink, sell, bind, ilvl.
 local function CompareLink(link)
-    local fn = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local fn = GameItemInfo
     if not fn or type(link) ~= "string" or Secret(link) then return nil end
     local ok, _, itemLink, quality, ilvl, req, _, _, _, equipLoc, _, sell, itemClass, sub, bind = pcall(fn, link)
     if not ok or type(ilvl) ~= "number" then return nil end
@@ -1122,21 +1562,34 @@ local function CompareLink(link)
 
     local level = PlayerLevel()
     out.tooHigh = (level ~= nil and out.req > level)
-    out.usable = Usable(itemClass, sub, equipLoc, PlayerClass(), math.max(level or 1, out.req)) and true or false
+    -- An off-hand weapon is no use to a character who cannot dual wield.
+    local ownSlots = SlotsFor(equipLoc)
+    out.usable = (ownSlots ~= nil and Usable(itemClass, sub, equipLoc, PlayerClass(), math.max(level or 1, out.req)))
+        and true or false
+    slots = ownSlots or slots
 
     local weights = WeightSet()
-    local new
-    if weights then new = ItemScore(link, weights) else new = ilvl end
-    if not new then out.kind = "unknown" return out end
-
-    -- Against what it would replace: the weakest thing worn in the slots it
-    -- could go in, or both hands for a two-hander.
-    local worst, worstLink = WornValue(slots, equipLoc, weights)
-    if worst == nil then out.kind = "unknown" return out end
-    if worst == false then
-        -- An off hand beside a worn two-hander: it would also cost the two-hander.
-        worst, worstLink = SlotValue(16, weights)
+    local new, worst, worstLink
+    if weights then
+        -- Slot by slot (an off hand counts a weapon's damage at half).
+        local gain
+        gain, worst, worstLink, new = LinkGain(link, slots, weights, equipLoc)
+        if gain == false then
+            -- An off hand beside a worn two-hander: it would also cost the two-hander.
+            new = ItemScore(link, weights, 17)
+            worst, worstLink = SlotValue(16, weights)
+        end
+        if new == nil or worst == nil then out.kind = "unknown" return out end
+    else
+        new = ilvl
+        -- Against what it would replace: the weakest thing worn in the slots it
+        -- could go in, or both hands for a two-hander.
+        worst, worstLink = WornValue(slots, equipLoc, nil)
         if worst == nil then out.kind = "unknown" return out end
+        if worst == false then
+            worst, worstLink = SlotValue(16, nil)
+            if worst == nil then out.kind = "unknown" return out end
+        end
     end
     out.byStats = weights ~= nil
     out.new, out.worn, out.wornLink = new, worst or 0, worstLink
@@ -1448,7 +1901,16 @@ Refresh = function()
         local lv = row.level ~= 999 and tostring(row.level) or "?"
         r.title:SetText(("|cffaaaaaa%s|r  %s"):format(lv, row.title))
         r.line:SetText(row.line or "")
-        if row.journal then
+        if row.journal and row.journal.book then
+            -- Dungeon loot from Dungeon Guide's lists: open the guide.
+            r.place:SetText(row.place or "")
+            r.pin:SetText(L["Guide"])
+            r.pin:SetScript("OnClick", function()
+                local open = SlashCmdList and SlashCmdList["OXEDDUNGEONGUIDE"]
+                if open then open("") end
+            end)
+            r.pin:SetEnabled(SlashCmdList ~= nil and SlashCmdList["OXEDDUNGEONGUIDE"] ~= nil)
+        elseif row.journal then
             r.place:SetText(row.place or "")
             r.pin:SetText(L["Journal"])
             r.pin:SetScript("OnClick", function() OpenJournal(row.journal) end)
@@ -1526,7 +1988,12 @@ Refresh = function()
             if not seenTitle[t] then known = known + 1 end
         end
         status = (L["Rewards known for %d quests, %d dungeon items. Right-click an item to wish for it."]):format(
-            known, journalCount.items)
+            known, journalCount.items + #BookItems())
+        -- Which spec the gains are counted for, so a wrong guess is seen.
+        local weights = WeightSet()
+        if weights and weights.spec then
+            status = status .. "  " .. (L["Scored for %s"]):format(L[weights.spec.text])
+        end
     end
     window.status:SetText(status)
     local emptyText = L["Nothing listed for your level here. Press Show all."]
@@ -1858,15 +2325,7 @@ ShowOptions = function()
         w:AddCheckbox(settings, "showAll", "List everything, not only what fits your level", nil, function() Refresh() end)
         w:AddSlider(settings, "below", "Quests: levels under yours still listed", 0, 15, 1, "%s: %d", function() Refresh() end)
         w:AddSlider(settings, "ahead", "Dungeons and loot: levels ahead", 0, 10, 1, "%s: %d", function() Refresh() end)
-        w:AddChoice(settings, "weights", "An upgrade is", {
-            { value = "auto",   text = "Better stats for your class" },
-            { value = "str",    text = "Better for Strength melee" },
-            { value = "agi",    text = "Better for Agility melee or ranged" },
-            { value = "caster", text = "Better for a damage caster" },
-            { value = "healer", text = "Better for a healer" },
-            { value = "tank",   text = "Better for a tank" },
-            { value = "ilvl",   text = "A higher item level" },
-        }, function() Refresh() end)
+        w:AddChoice(settings, "weights", "An upgrade is", WeightChoices(), function() Refresh() end)
         w:AddChoice(settings, "weapons", "Weapons", {
             { value = "any",  text = "Any weapon" },
             { value = "two",  text = "Two-handers only" },
@@ -1874,6 +2333,9 @@ ShowOptions = function()
         }, function() Refresh() end)
         w:AddCheckbox(settings, "tooltipLine", "Say on an item's tooltip when it is an upgrade")
         w:AddCheckbox(settings, "rewardMark", "Mark the best reward in the quest window")
+        w:AddCheckbox(settings, "panelMarks", "Mark upgrades on the character window's slots", nil, function()
+            PanelMarks.Refresh()
+        end)
         w:AddCheckbox(settings, "rewardChat", "Name the best reward in chat at hand-in")
         w:AddCheckbox(settings, "bisAlert", "Tell me when a new best item can be had at my level")
         w:AddSoundPicker(settings, "bisSound", "Sound with that message")
@@ -2177,7 +2639,7 @@ MarkBestReward = function(event)
     if not (GetNumQuestChoices and GetQuestItemLink) then return end
     local okN, n = pcall(GetNumQuestChoices)
     if not okN or type(n) ~= "number" or n < 2 then return end
-    local info = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local info = GameItemInfo
 
     local bestGain, gainIndex, bestPrice, priceIndex
     local links, missing = {}, false
@@ -2492,7 +2954,7 @@ local function CheckBis(quiet)
     if #fresh == 0 then return end
     table.sort(fresh, function(a, b) return a.best.gain > b.best.gain end)
 
-    local fn = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local fn = GameItemInfo
     -- Oldest first, so the biggest gain ends up on top of the stack.
     for i = #fresh, 1, -1 do
         local item = fresh[i]
@@ -2541,7 +3003,7 @@ local function TestToasts()
         print(PREFIX .. L["Cards are switched off in the options."])
         return
     end
-    local fn = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local fn = GameItemInfo
     local made = 0
     for _, slot in ipairs({ 5, 16, 1, 7, 3, 10 }) do
         if made >= 3 then break end
@@ -2639,8 +3101,151 @@ events:SetScript("OnEvent", function(_, event, a1, a2)
     elseif event == "QUEST_ACCEPTED" or event == "PLAYER_ENTERING_WORLD" then
         QueueLogCapture()
     end
-    QueueRefresh(0.3)
+    -- Item data arrives one item at a time, hundreds of them when the Gear
+    -- page opens: wait for the burst to settle instead of rebuilding per item.
+    QueueRefresh(event == "GET_ITEM_INFO_RECEIVED" and 2 or 0.3)
 end)
+
+-- ── Marks on the character window ───────────────────────────────────────────
+-- A green arrow in a slot's top-left corner when something better can be had
+-- at this level (the same answer as "Best now"), a small tick when nothing
+-- known beats what is worn. Missing Gems uses the right-hand corners. The
+-- slot's tooltip names the item and where it comes from.
+do
+    local SLOTS = {
+        { "Head", 1, "head" }, { "Neck", 2, "neck" }, { "Shoulder", 3, "shoulder" }, { "Back", 15, "back" },
+        { "Chest", 5, "chest" }, { "Wrist", 9, "wrist" }, { "Hands", 10, "hands" }, { "Waist", 6, "waist" },
+        { "Legs", 7, "legs" }, { "Feet", 8, "feet" }, { "Finger0", 11, "finger" }, { "Finger1", 12, "finger" },
+        { "Trinket0", 13, "trinket" }, { "Trinket1", 14, "trinket" }, { "MainHand", 16, "mainhand" },
+        { "SecondaryHand", 17, "offhand" }, { "Ranged", 18, "ranged" },
+    }
+    local PAIRS = { finger = { 11, 12 }, trinket = { 13, 14 } }
+    local marks, advice = {}, {}
+    local hooked, pending = false, false
+    local function On() return running and settings ~= nil and settings.panelMarks ~= false end
+    local function PanelShown() return PaperDollFrame ~= nil and PaperDollFrame:IsVisible() end
+
+    local function Tooltip(button, slot)
+        if not On() then return end
+        local okOwn, own = pcall(GameTooltip.IsOwned, GameTooltip, button)
+        if okOwn and not own then return end
+        local a = advice[slot]
+        if a then
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine(L["Leveling Finds: better at your level"], 0.2, 1, 0.2)
+            GameTooltip:AddLine(QualityColour(a.quality) .. (a.name or "?") .. "|r")
+            local src = a.src
+            if src and src.quest then
+                GameTooltip:AddLine((L["Quest: %s"]):format(src.quest[1] or "?"), 1, 1, 1, true)
+            elseif src and src.journal then
+                GameTooltip:AddLine((L["%s, in %s"]):format(src.journal.boss or "?", src.journal.dungeon or "?"), 1, 1, 1, true)
+            end
+        elseif marks[slot] and marks[slot].tick:IsShown() then
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine(L["Leveling Finds: nothing better known at your level"], 0.6, 0.6, 0.6, true)
+        else
+            return
+        end
+        GameTooltip:Show()
+    end
+
+    local function Mark(row)
+        local slot = row[2]
+        if marks[slot] then return marks[slot] end
+        local button = _G["Character" .. row[1] .. "Slot"]
+        if not button then return nil end
+        local holder = CreateFrame("Frame", nil, button)
+        holder:SetAllPoints()
+        holder:SetFrameLevel(button:GetFrameLevel() + 6)
+        local up = holder:CreateTexture(nil, "OVERLAY")
+        up:SetSize(16, 16)
+        up:SetPoint("TOPLEFT", holder, "TOPLEFT", -3, 3)
+        up:SetTexture("Interface\\Buttons\\UI-MicroStream-Green")
+        up:SetTexCoord(0, 1, 1, 0)  -- the texture points down; flipped, up
+        local tick = holder:CreateTexture(nil, "OVERLAY")
+        tick:SetSize(12, 12)
+        tick:SetPoint("TOPLEFT", holder, "TOPLEFT", -1, 1)
+        tick:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready")
+        tick:SetAlpha(0.8)
+        holder.up, holder.tick = up, tick
+        -- Runs after the slot's own OnEnter has filled the tooltip.
+        button:HookScript("OnEnter", function(self) pcall(Tooltip, self, slot) end)
+        marks[slot] = holder
+        return holder
+    end
+
+    -- Which worn ring or trinket each find would replace: the better find
+    -- takes the weaker one's place.
+    local function Assign(best)
+        wipe(advice)
+        local w = WeightSet()
+        for group, pair in pairs(PAIRS) do
+            local low, high = pair[1], pair[2]
+            local a, b = SlotValue(low, w), SlotValue(high, w)
+            if type(a) == "number" and type(b) == "number" and b < a then low, high = high, low end
+            advice[low] = best[group]
+            advice[high] = best[group .. "2"]
+        end
+        for _, row in ipairs(SLOTS) do
+            if not PAIRS[row[3]] then advice[row[2]] = best[row[3]] end
+        end
+    end
+
+    local function Update()
+        pending = false
+        if not On() then
+            for _, m in pairs(marks) do m:Hide() end
+            return
+        end
+        if not PanelShown() then return end
+        local ok, best = pcall(BestNow)
+        if not ok or type(best) ~= "table" then best = {} end
+        if not pcall(Assign, best) then wipe(advice) end
+        for _, row in ipairs(SLOTS) do
+            local m = Mark(row)
+            if m then
+                local a = advice[row[2]]
+                m.up:SetShown(a ~= nil)
+                m.tick:SetShown(a == nil and WornLink(row[2]) ~= nil)
+                m:Show()
+            end
+        end
+    end
+    local function Queue(delay)
+        if pending then return end
+        pending = true
+        C_Timer.After(delay or 0.2, Update)
+    end
+
+    local function Hook()
+        if hooked or not PaperDollFrame then return end
+        hooked = true
+        PaperDollFrame:HookScript("OnShow", function() if On() then Queue(0.05) end end)
+    end
+    local watcher = CreateFrame("Frame")
+    watcher:SetScript("OnEvent", function(_, event)
+        if event == "ADDON_LOADED" then Hook() return end
+        if not PanelShown() then return end
+        -- The new level reaches UnitLevel a moment after the event; item
+        -- data arrives in bursts.
+        Queue((event == "PLAYER_LEVEL_UP" and 3) or (event == "GET_ITEM_INFO_RECEIVED" and 1) or 0.3)
+    end)
+
+    PanelMarks = {
+        Start = function()
+            Hook()
+            for _, e in ipairs({ "ADDON_LOADED", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_LEVEL_UP", "GET_ITEM_INFO_RECEIVED" }) do
+                pcall(watcher.RegisterEvent, watcher, e)
+            end
+            Queue(0.5)
+        end,
+        Stop = function()
+            watcher:UnregisterAllEvents()
+            for _, m in pairs(marks) do m:Hide() end
+        end,
+        Refresh = function() Queue(0.05) end,
+    }
+end
 
 local EVENTS = { "GET_ITEM_INFO_RECEIVED", "PLAYER_LEVEL_UP", "ZONE_CHANGED_NEW_AREA", "QUEST_DETAIL",
                  "QUEST_COMPLETE", "QUEST_ACCEPTED", "PLAYER_ENTERING_WORLD", "PLAYER_EQUIPMENT_CHANGED",
@@ -2657,14 +3262,19 @@ local function Start()
     C_Timer.After(6, function() pcall(CheckBis, true) end)
     C_Timer.After(14, function() pcall(CheckBis) end)
     if C_Timer.NewTicker then
-        ticker = C_Timer.NewTicker(5, function() QueueRefresh(0) end)
+        -- Only distances change, and the Gear page sorts by gain first.
+        ticker = C_Timer.NewTicker(5, function()
+            if settings and settings.mode ~= "gear" then QueueRefresh(0) end
+        end)
     end
     QueueLogCapture()
+    PanelMarks.Start()
 end
 
 local function Stop()
     running = false
     events:UnregisterAllEvents()
+    PanelMarks.Stop()
     if ticker then ticker:Cancel() ticker = nil end
     HidePick()
     if window then window:Hide() end
@@ -2712,8 +3322,8 @@ loginFrame:SetScript("OnEvent", function(self)
     OxedHub.ModuleAPI:Register({
         id       = "levelingfinds",
         name     = "Leveling Finds",
-        version  = "2.11.1",
-        updated  = 20261119.2,  -- Close all button above the cards
+        version  = "2.12.0",
+        updated  = 20261217,  -- scored by spec, dungeon loot, marks on the character window
         author   = "Oxed",
         category = "quests",
         keywords = { "leveling", "levelling", "quest", "dungeon", "loot", "map", "forever", "mapgenie", "find" },
