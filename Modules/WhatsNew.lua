@@ -70,6 +70,13 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.5.7",
+        lines = {
+            { "NEW", "Oxed Screen VFX, a new module: crystals burst from you into the XP bar when you gain experience, honor or reputation, coins fly into your bags when you gain money, and a new level is a golden burst. Kills, quests, honor, reputation and gold each have their own switch. /oxvfx", "both" },
+            { "NEW", "Oxed Screen VFX: colourful spiders that dash across the screen, during Hallow's End or always, and a swarm of them when you die. Still in development, and off until you choose them.", "both" },
+        },
+    },
+    {
         version = "2.5.6",
         lines = {
             { "NEW", "Feast of Winter Veil: tick Let it snow! at the top of the main page (or in Settings) and snow falls over the screen until January 2, behind every window and bar. The slider beside it sets how much.", "both" },

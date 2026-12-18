@@ -1186,3 +1186,9 @@ L["Mark upgrades on the character window's slots"] = "Marcar mejoras en las casi
 L["Leveling Finds: a green arrow on a slot in the character window when something better can be had at your level, and a small tick when nothing known beats what you wear. The slot's tooltip says what and where."] = "Leveling Finds: una flecha verde en una casilla de la ventana de personaje cuando hay algo mejor a tu nivel, y una pequeña marca cuando no se conoce nada mejor que lo que llevas. La descripción de la casilla dice qué y dónde."
 L["•  Let it snow! Snow over the screen for Winter Veil."] = "•  ¡Que nieve! Nieve en pantalla por el Festival de Invierno."
 L["•  Leveling Finds: gear by your spec, dungeon loot too."] = "•  Leveling Finds: equipo según tu rama y botín de mazmorras."
+
+-- 2.5.7
+L["Oxed Screen VFX, a new module: crystals burst from you into the XP bar when you gain experience, honor or reputation, coins fly into your bags when you gain money, and a new level is a golden burst. Kills, quests, honor, reputation and gold each have their own switch. /oxvfx"] = "Oxed Screen VFX, un módulo nuevo: cristales salen de ti hacia la barra de experiencia al ganar experiencia, honor o reputación, monedas vuelan a tus bolsas al ganar dinero, y un nivel nuevo es una explosión dorada. Muertes, misiones, honor, reputación y oro tienen cada uno su interruptor. /oxvfx"
+L["Oxed Screen VFX: colourful spiders that dash across the screen, during Hallow's End or always, and a swarm of them when you die. Still in development, and off until you choose them."] = "Oxed Screen VFX: arañas de colores que cruzan la pantalla, en Halloween o siempre, y un enjambre cuando mueres. Todavía en desarrollo, y apagadas hasta que las elijas."
+L["•  Oxed Screen VFX: crystals for XP, coins for gold."] = "•  Oxed Screen VFX: cristales por experiencia, monedas por oro."
+L["•  Spiders on screen, for Hallow's End and more."] = "•  Arañas en pantalla, para Halloween y más."

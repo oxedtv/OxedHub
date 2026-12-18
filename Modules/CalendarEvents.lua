@@ -72,6 +72,7 @@ Events.EVENTS = {
         from   = { month = 10, day = 18 },
         to     = { month = 11, day = 2 },
         guide  = "https://www.wowhead.com/guide/world-events/holidays/hallows-end",
+        spiders = true,   -- spiders on threads from the top of the screen, Modules\Spiders.lua
         -- A line along the foot of the window naming the event and its dates,
         -- built from the two above so the caption can never say one thing
         -- while the decoration follows another. Clicking it opens the game's

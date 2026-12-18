@@ -249,7 +249,7 @@ local function Box(S, i)
 end
 
 local function Clear(S)
-    for _, key in ipairs({ "_icons", "_texts", "_texs", "_bars", "_boxes" }) do
+    for _, key in ipairs({ "_icons", "_texts", "_texs", "_bars", "_boxes", "_vfx" }) do
         for _, w in pairs(S[key] or {}) do w:Hide() end
     end
 end
@@ -924,6 +924,135 @@ Kinds.cursor = {
     end,
 }
 
+-- ── vfx: crystals into the XP bar, coins into the bag (Oxed Screen VFX) ────
+-- The pieces are the module's own (OxedHub.ScreenVFX.NewStatic), kept in
+-- their own pool: their textures have moved corners, so they are never
+-- handed to another scene. A soft glint stands in if the module is missing.
+local STAR = "Interface\\Cooldown\\star4"
+
+local function VfxPiece(S, key, shape, kind)
+    local p = Pool(S, "_vfx")
+    local f = p[key]
+    if not f then
+        local FX = OxedHub.ScreenVFX
+        f = FX and FX.NewStatic and FX.NewStatic(S, shape, kind)
+        if not f then
+            f = CreateFrame("Frame", nil, S)
+            f:SetSize(1, 1)
+            local tx = f:CreateTexture(nil, "ARTWORK")
+            tx:SetTexture(STAR)
+            tx:SetBlendMode("ADD")
+            tx:SetSize(18, 18)
+            tx:SetPoint("CENTER")
+        end
+        p[key] = f
+    end
+    f:SetFrameLevel(S:GetFrameLevel() + 6)
+    f:SetScale(1)
+    f:SetAlpha(0)
+    f:Show()
+    return f
+end
+
+-- One piece's flight: out from (ox, oy) in a fan, then pulled into (tx, ty),
+-- shrinking; then a spark where it landed. True once it has landed.
+local function VfxFly(S, f, spark, t, start, angle, reach, ox, oy, tx, ty, size)
+    local burstEnd, landAt = start + 0.35, start + 0.95
+    local bx, by = ox + math.cos(angle) * reach, oy + sin(angle) * reach
+    local x, y, sc
+    if t >= start and t < burstEnd then
+        local p = ease(ramp(t, start, burstEnd))
+        x, y, sc = ox + (bx - ox) * p, oy + (by - oy) * p, size
+    elseif t >= burstEnd and t < landAt then
+        local p = ramp(t, burstEnd, landAt)
+        p = p * p
+        x, y, sc = bx + (tx - bx) * p, by + (ty - by) * p, size * (1 - 0.5 * p)
+    end
+    if x then
+        f:SetScale(sc)
+        f:ClearAllPoints()
+        f:SetPoint("CENTER", S, "CENTER", x / sc, y / sc)
+        f:SetAlpha(1)
+        spark:SetAlpha(0)
+        return false
+    end
+    f:SetAlpha(0)
+    local p = ramp(t, landAt, landAt + 0.35)
+    spark:ClearAllPoints()
+    spark:SetPoint("CENTER", S, "CENTER", tx, ty)
+    spark:SetSize(8 + 22 * p, 8 + 22 * p)
+    spark:SetAlpha((t >= landAt and p < 1) and (1 - p) or 0)
+    return t >= landAt
+end
+
+Kinds.vfx = {
+    setup = function(S, spec, mod, st)
+        st.hero = Icon(S, 1)
+        SetIcon(st.hero, "INV_Misc_Head_Human_01", mod)
+        IconSize(st.hero, 28)
+        st.hero:SetPoint("CENTER", S, "CENTER", 0, 16)
+
+        st.bar = Bar(S, 1)
+        st.bar:SetSize(176, 9)
+        st.bar:SetPoint("CENTER", S, "CENTER", -16, -38)
+        st.bar:SetMinMaxValues(0, 100)
+        st.bar:SetStatusBarColor(0.58, 0.35, 1)
+
+        st.bag = Icon(S, 2)
+        SetIcon(st.bag, { "INV_Misc_Bag_08", glow = true }, mod)
+        IconSize(st.bag, 24)
+        st.bag:SetPoint("CENTER", S, "CENTER", 96, -38)
+
+        st.gems, st.coins, st.sparks = {}, {}, {}
+        for k = 1, 7 do st.gems[k] = VfxPiece(S, "gem" .. k, "gem", k == 4 and "rep" or "xp") end
+        for k = 1, 6 do st.coins[k] = VfxPiece(S, "coin" .. k, "coin", k % 3 == 0 and "silver" or "gold") end
+        for k = 1, 13 do
+            local sp = Tex(S, k, Top(S))
+            sp:SetTexture(STAR)
+            sp:SetBlendMode("ADD")
+            sp:SetVertexColor(k <= 7 and 0.8 or 1, k <= 7 and 0.65 or 0.9, k <= 7 and 1 or 0.45)
+            sp:SetAlpha(0)
+            st.sparks[k] = sp
+        end
+
+        st.xpText = Text(S, 1, "GameFontNormal", { 0.7, 0.55, 1 })
+        st.xpText:SetText(T("+%s experience"):format("1,234"))
+        st.goldText = Text(S, 2, "GameFontNormal", GOLD)
+        st.goldText:SetText("+" .. (GetCoinTextureString and GetCoinTextureString(123400) or "12g 34s"))
+    end,
+    draw = function(S, spec, t, st)
+        local out = fadeOut(t)
+        st.hero:SetAlpha(ramp(t, 0, 0.2) * out)
+        st.bar:SetAlpha(ramp(t, 0, 0.2) * out)
+        st.bag:SetAlpha(ramp(t, 0, 0.2) * out)
+
+        local landed = 0
+        for k, f in ipairs(st.gems) do
+            local angle = pi * (0.12 + 0.76 * (k - 1) / 6)
+            if VfxFly(S, f, st.sparks[k], t, 0.25 + 0.07 * k, angle, 34 + 10 * (k % 3), 0, 16, -98 + 24 * k, -38, 0.8) then
+                landed = landed + 1
+            end
+        end
+        st.bar:SetValue(22 + landed * 9)
+
+        for k, f in ipairs(st.coins) do
+            local angle = pi * (0.2 + 0.6 * (k - 1) / 5)
+            VfxFly(S, f, st.sparks[7 + k], t, 2.1 + 0.08 * k, angle, 30 + 8 * (k % 2), 0, 16, 96, -38, 0.75)
+        end
+        st.bag.glowOn = t > 3.0 and t < 3.7
+        Glow(st.bag, t)
+
+        local p = ramp(t, 0.4, 2.0)
+        st.xpText:ClearAllPoints()
+        st.xpText:SetPoint("BOTTOM", S, "CENTER", 0, 34 + 18 * p)
+        st.xpText:SetAlpha(ramp(t, 0.4, 0.6) * (1 - ramp(t, 1.6, 2.0)) * out)
+        local q = ramp(t, 2.3, 4.0)
+        st.goldText:ClearAllPoints()
+        st.goldText:SetPoint("BOTTOM", S, "CENTER", 0, 34 + 18 * q)
+        st.goldText:SetAlpha(ramp(t, 2.3, 2.5) * (1 - ramp(t, 3.6, 4.0)) * out)
+    end,
+}
+
 -- ── The scenes, one per module id ──────────────────────────────────────────
 local QUEST = "Interface\\GossipFrame\\AvailableQuestIcon"
 local QUEST_DONE = "Interface\\GossipFrame\\ActiveQuestIcon"
@@ -1199,6 +1328,7 @@ local SCENES = {
     wqachievements = { kind = "list", title = "Still needed",
         rows = { { "INV_Misc_Map_01", "Beast quest", "pet" }, { "INV_Misc_Map_01", "Rare hunt", "mount" },
                  { "INV_Misc_Map_01", "Daily run", "achievement" } } },
+    screenvfx = { kind = "vfx", caption = "Crystals for XP, coins for gold" },
     shattersight = { kind = "flow",
         from = { "INV_Sword_04" }, fromText = "Disenchant or sell?",
         to = { { "INV_Enchant_DustStrange", count = "2g", glow = true } }, toText = "Dust beats the vendor's 40s" },
