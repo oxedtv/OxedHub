@@ -1,0 +1,663 @@
+-- ============================================================================
+-- Oxed Screen VFX: moments (part of the module in ScreenVFX.lua, which loads
+-- first and starts and stops this file)
+--
+--   * Good loot: its icon pops out and flies into your bags with a trail in
+--     its quality's colour; epic and better also flash.
+--   * A new mount, pet or toy: its icon opens on screen under fireworks.
+--   * A big purchase: coins spill out of your bags.
+--   * An achievement: golden stars burst from its pop-up.
+--   * A quest's last objective: a tick and a ring of sparks.
+--   * A profession point: sparks in the profession's own colour.
+--   * A boss beaten: a skull bursts under the boss's name, confetti cannons and
+--     fireworks. A key in time: fireworks, more for a higher key.
+--
+-- Everything here is a small texture moved by the game's animation system.
+-- Nothing runs between moments. Loot lines can be secret in a fight or an
+-- instance: those are left alone, so such an item shows nothing.
+-- ============================================================================
+
+local addonName, OxedHub = ...
+local L = OxedHub.L
+local C_Timer = OxedHub.Profiler and OxedHub.Profiler:TimerProxy() or C_Timer  -- timers named in /oxprofile
+
+local VFX = OxedHub.ScreenVFX
+if not VFX then return end
+
+local Moments = {}
+VFX.Moments = Moments
+
+local random, floor, min, max, cos, sin = math.random, math.floor, math.min, math.max, math.cos, math.sin
+local PI = math.pi
+
+local GLINT = "Interface\\Cooldown\\star4"
+local WHITE = "Interface\\Buttons\\WHITE8X8"
+local STAR  = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_1"
+local TICK  = "Interface\\RaidFrame\\ReadyCheck-Ready"
+local SKULL = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_8"
+local COINS = { "Interface\\MoneyFrame\\UI-GoldIcon", "Interface\\MoneyFrame\\UI-SilverIcon" }
+local MAX_BITS = 320   -- never more small pieces on screen than this
+
+local GOLD = { 1, 0.85, 0.3 }
+local EMBER = { 1, 0.4, 0.15 }
+local PARTY = {
+    { 1, 0.3, 0.35 }, { 1, 0.8, 0.2 }, { 0.35, 0.9, 0.45 },
+    { 0.3, 0.65, 1 }, { 0.75, 0.45, 1 }, { 1, 0.55, 0.85 },
+}
+
+local function Settings() return VFX.GetSettings() end
+
+local function Secret(v) return issecretvalue and issecretvalue(v) or false end
+
+local function Scaled(n)
+    local s = Settings()
+    return max(1, floor(n * ((s and s.amount) or 100) / 100 + 0.5))
+end
+
+local function SetFade(anim, from, to)
+    if anim.SetFromAlpha then
+        anim:SetFromAlpha(from)
+        anim:SetToAlpha(to)
+    else
+        anim:SetChange(to - from)
+    end
+end
+
+local function SetGrow(anim, from, to)
+    if anim.SetScaleFrom then
+        anim:SetScaleFrom(from, from)
+        anim:SetScaleTo(to, to)
+    else
+        anim:SetScale(to / from, to / from)
+    end
+    if anim.SetOrigin then anim:SetOrigin("CENTER", 0, 0) end
+end
+
+-- ── Small pieces ────────────────────────────────────────────────────────────
+
+local bits, bitsMade = {}, 0
+
+local function NewBit()
+    local b = {}
+    -- The frame travels; the texture in it flutters, each on its own.
+    local frame = CreateFrame("Frame", nil, VFX.Layer())
+    frame:SetSize(1, 1)
+    frame:Hide()
+    b.frame = frame
+    b.tex = frame:CreateTexture(nil, "ARTWORK")
+    b.tex:SetPoint("CENTER")
+
+    b.flutter = b.tex:CreateAnimationGroup()
+    b.flutter:SetLooping("BOUNCE")
+    b.squash = b.flutter:CreateAnimation("Scale")
+    if b.squash.SetScaleFrom then
+        b.squash:SetScaleFrom(1, 1)
+        b.squash:SetScaleTo(1, 0.1)
+    else
+        b.squash:SetScale(1, 0.1)
+    end
+    if b.squash.SetOrigin then b.squash:SetOrigin("CENTER", 0, 0) end
+
+    local g = frame:CreateAnimationGroup()
+    b.group = g
+    b.first = g:CreateAnimation("Translation")
+    b.first:SetOrder(1)
+    b.second = g:CreateAnimation("Translation")
+    b.second:SetOrder(2)
+    b.fade = g:CreateAnimation("Alpha")
+    b.fade:SetOrder(2)
+    SetFade(b.fade, 1, 0)
+    g:SetScript("OnFinished", function()
+        frame:Hide()
+        b.flutter:Stop()
+        bits[#bits + 1] = b
+    end)
+    return b
+end
+
+-- One piece: from x, y it moves by dx, dy in t1 seconds, then by dx2, dy2 in
+-- t2 while it fades. `add` glows, `flutter` turns it over as it goes.
+local function Bit(o)
+    local b = table.remove(bits)
+    if not b then
+        if bitsMade >= MAX_BITS then return end
+        bitsMade = bitsMade + 1
+        b = NewBit()
+    end
+    local c = o.color
+    b.tex:SetTexture(o.texture)
+    b.tex:SetBlendMode(o.add and "ADD" or "BLEND")
+    b.tex:SetSize(o.w, o.h or o.w)
+    b.tex:SetVertexColor(c and c[1] or 1, c and c[2] or 1, c and c[3] or 1, 1)
+    b.first:SetOffset(o.dx or 0, o.dy or 0)
+    b.first:SetDuration(o.t1)
+    b.first:SetSmoothing(o.smooth1 or "OUT")
+    b.second:SetOffset(o.dx2 or 0, o.dy2 or 0)
+    b.second:SetDuration(o.t2)
+    b.second:SetSmoothing(o.smooth2 or "IN")
+    b.fade:SetDuration(o.t2)
+
+    b.frame:ClearAllPoints()
+    b.frame:SetPoint("CENTER", VFX.Layer(), "BOTTOMLEFT", o.x, o.y)
+    b.frame:Show()
+    if o.flutter then
+        b.squash:SetDuration(0.15 + random() * 0.25)
+        b.flutter:Play()
+    end
+    b.group:Play()
+end
+
+-- A ring of pieces thrown out from a point, then falling as they fade.
+local function Ring(x, y, count, reach, color, texture, size)
+    for i = 1, count do
+        local angle = (i + random() * 0.6) * 2 * PI / count
+        local far = reach * (0.55 + random() * 0.45)
+        Bit({
+            texture = texture or GLINT, add = not texture, color = color,
+            w = (size or 18) * (0.7 + random() * 0.6),
+            x = x, y = y,
+            dx = cos(angle) * far, dy = sin(angle) * far, t1 = 0.4 + random() * 0.2,
+            dx2 = cos(angle) * far * 0.2, dy2 = -reach * (0.25 + random() * 0.25), t2 = 0.6 + random() * 0.4,
+        })
+    end
+end
+
+-- A soft flash of light at a point.
+local flashes, nextFlash = {}, 1
+local function Flash(x, y, size, color)
+    local f = flashes[nextFlash]
+    if not f then
+        f = VFX.Layer():CreateTexture(nil, "ARTWORK")
+        f:SetTexture(GLINT)
+        f:SetBlendMode("ADD")
+        local g = f:CreateAnimationGroup()
+        local grow = g:CreateAnimation("Scale")
+        SetGrow(grow, 0.2, 1.5)
+        grow:SetDuration(0.5)
+        local fade = g:CreateAnimation("Alpha")
+        SetFade(fade, 1, 0)
+        fade:SetDuration(0.5)
+        g:SetScript("OnFinished", function() f:Hide() end)
+        f.group = g
+        flashes[nextFlash] = f
+    end
+    nextFlash = nextFlash % 8 + 1
+    f.group:Stop()
+    f:SetSize(size, size)
+    f:SetVertexColor(color[1], color[2], color[3], 1)
+    f:ClearAllPoints()
+    f:SetPoint("CENTER", VFX.Layer(), "BOTTOMLEFT", x, y)
+    f:Show()
+    f.group:Play()
+end
+
+-- `shots` fireworks over the upper part of the screen, one after another.
+local function Fireworks(shots, sparks)
+    local layer = VFX.Layer()
+    local W, H = layer:GetWidth(), layer:GetHeight()
+    for i = 1, shots do
+        C_Timer.After((i - 1) * 0.28 + random() * 0.1, function()
+            local x, y = W * (0.22 + random() * 0.56), H * (0.58 + random() * 0.27)
+            local color = PARTY[random(#PARTY)]
+            Flash(x, y, 130, color)
+            Ring(x, y, sparks, 110 + random() * 60, color)
+        end)
+    end
+end
+
+-- ── Big icons ───────────────────────────────────────────────────────────────
+-- Pops up at x, y; then either flies to tx, ty in FLY seconds or fades.
+
+local icons = {}
+local POP, HOLD, FLY = 0.25, 0.5, 0.6
+
+local function NewIcon()
+    local n = {}
+    local frame = CreateFrame("Frame", nil, VFX.Layer())
+    frame:Hide()
+    n.frame = frame
+    n.edge = frame:CreateTexture(nil, "BACKGROUND")
+    n.edge:SetTexture(WHITE)
+    n.edge:SetAllPoints()
+    n.tex = frame:CreateTexture(nil, "ARTWORK")
+
+    local _
+    local function Build(flies)
+        local g = frame:CreateAnimationGroup()
+        local pop = g:CreateAnimation("Scale")
+        pop:SetOrder(1)
+        pop:SetDuration(POP)
+        SetGrow(pop, 0.2, 1)
+        local move
+        if flies then
+            -- No smoothing: the trail works out where the icon is by time.
+            move = g:CreateAnimation("Translation")
+            move:SetOrder(2)
+            move:SetStartDelay(HOLD)
+            move:SetDuration(FLY)
+        end
+        local fade = g:CreateAnimation("Alpha")
+        fade:SetOrder(2)
+        SetFade(fade, 1, 0)
+        -- A flying icon fades only as it reaches the bags.
+        fade:SetStartDelay(flies and (HOLD + FLY - 0.12) or 1.5)
+        fade:SetDuration(flies and 0.12 or 0.6)
+        g:SetScript("OnFinished", function()
+            frame:Hide()
+            icons[#icons + 1] = n
+        end)
+        return g, move, fade
+    end
+    n.flyGroup, n.move = Build(true)
+    n.stayGroup, _, n.stayFade = Build(false)
+    return n
+end
+
+-- `hold` bursts an icon that stays: gone in a blink after that long.
+local function Icon(texture, color, size, x, y, tx, ty, hold)
+    local n = table.remove(icons) or NewIcon()
+    local layer = VFX.Layer()
+    n.frame:SetSize(size, size)
+    n.frame:ClearAllPoints()
+    n.frame:SetPoint("CENTER", layer, "BOTTOMLEFT", x, y)
+    n.tex:SetTexture(texture)
+    n.tex:ClearAllPoints()
+    if color then
+        n.edge:SetVertexColor(color[1], color[2], color[3], 1)
+        n.edge:Show()
+        n.tex:SetPoint("TOPLEFT", 2, -2)
+        n.tex:SetPoint("BOTTOMRIGHT", -2, 2)
+        n.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    else
+        n.edge:Hide()
+        n.tex:SetAllPoints()
+        n.tex:SetTexCoord(0, 1, 0, 1)
+    end
+    n.frame:Show()
+    if tx then
+        n.move:SetOffset(tx - x, ty - y)
+        n.flyGroup:Play()
+    else
+        n.stayFade:SetStartDelay(hold or 1.5)
+        n.stayFade:SetDuration(hold and 0.1 or 0.6)
+        n.stayGroup:Play()
+    end
+end
+
+-- ── The moments ─────────────────────────────────────────────────────────────
+
+local function QualityColor(quality)
+    local c = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
+    if c and c.r then return { c.r, c.g, c.b } end
+    return GOLD
+end
+
+local function ShowLoot(texture, quality)
+    local color = QualityColor(quality)
+    local ox, oy = VFX.Origin()
+    local x, y = ox + (random() - 0.5) * 80, oy + 40
+    local tx, ty = VFX.BagPoint()
+    Icon(texture, color, quality >= 4 and 52 or 40, x, y, tx, ty)
+    if quality >= 4 then
+        Flash(x, y, quality >= 5 and 320 or 220, color)
+        Ring(x, y, Scaled(quality >= 5 and 26 or 14), quality >= 5 and 150 or 100, color)
+    end
+    -- The trail, left where the icon is at that moment.
+    local steps = 14
+    for i = 1, steps do
+        local p = i / steps
+        C_Timer.After(POP + HOLD + FLY * p, function()
+            Bit({
+                texture = GLINT, add = true, color = color, w = 26 - 10 * p,
+                x = x + (tx - x) * p, y = y + (ty - y) * p,
+                dx = (random() - 0.5) * 14, dy = (random() - 0.5) * 14, t1 = 0.12,
+                dy2 = -12, t2 = 0.4,
+            })
+        end)
+    end
+end
+
+-- Several items at once go one after another, and never more than five wait.
+local waiting = 0
+local function QueueLoot(texture, quality)
+    if waiting >= 5 then return end
+    local delay = waiting * 0.35
+    waiting = waiting + 1
+    C_Timer.After(delay, function() ShowLoot(texture, quality) end)
+    C_Timer.After(delay + 0.35, function() waiting = max(0, waiting - 1) end)
+end
+
+local function ShowCollected(texture)
+    local ox, oy = VFX.Origin()
+    local y = oy + 130
+    Flash(ox, y, 340, GOLD)
+    Icon(texture, GOLD, 72, ox, y)
+    Ring(ox, y, Scaled(22), 150, GOLD)
+    Fireworks(4, Scaled(16))
+end
+
+local function ShowSpent(copper)
+    for i = 1, min(50, Scaled(18)) do
+        C_Timer.After((i - 1) * 0.04, function()
+            local x, y = VFX.BagPoint()
+            Bit({
+                texture = COINS[random() < 0.75 and 1 or 2], w = 15 + random() * 7, flutter = true,
+                x = x, y = y,
+                dx = -20 - random() * 110, dy = 40 + random() * 70, t1 = 0.35 + random() * 0.15,
+                dx2 = -15 - random() * 50, dy2 = -(y + 130), t2 = 0.6 + random() * 0.3,
+            })
+        end)
+    end
+    if GetCoinTextureString then
+        VFX.ShowText("|cffffffff-" .. GetCoinTextureString(copper) .. "|r")
+    end
+end
+
+-- Where the game's achievement pop-up is, or the usual place for it.
+local function AchievementPoint()
+    local layer = VFX.Layer()
+    local pool = AchievementAlertSystem and AchievementAlertSystem.alertFramePool
+    local x, y
+    pcall(function()
+        for f in pool:EnumerateActive() do
+            local cx, cy = f:GetCenter()
+            if f:IsVisible() and VFX.Plain(cx) and VFX.Plain(cy) then
+                local k = f:GetEffectiveScale() / layer:GetEffectiveScale()
+                x, y = cx * k, cy * k
+            end
+        end
+    end)
+    if x and y then return x, y end
+    return layer:GetWidth() / 2, layer:GetHeight() * 0.25
+end
+
+local function ShowAchievement()
+    local x, y = AchievementPoint()
+    Flash(x, y, 260, GOLD)
+    Ring(x, y, Scaled(16), 170, nil, STAR, 20)
+    Ring(x, y, Scaled(14), 130, GOLD)
+end
+
+local function ShowQuestDone()
+    local ox, oy = VFX.Origin()
+    local y = oy + 110
+    Flash(ox, y, 190, GOLD)
+    Icon(TICK, nil, 54, ox, y)
+    Ring(ox, y, Scaled(14), 90, GOLD)
+end
+
+-- Sparks by profession (its skill line); gold for any other.
+local CRAFT_COLORS = {
+    [164] = { 1, 0.5, 0.15 },     -- blacksmithing
+    [165] = { 0.8, 0.55, 0.3 },   -- leatherworking
+    [171] = { 0.6, 0.35, 1 },     -- alchemy
+    [182] = { 0.35, 0.95, 0.35 }, -- herbalism
+    [185] = { 1, 0.7, 0.35 },     -- cooking
+    [186] = { 0.75, 0.8, 0.9 },   -- mining
+    [197] = { 1, 0.5, 0.8 },      -- tailoring
+    [202] = { 1, 0.85, 0.3 },     -- engineering
+    [333] = { 0.75, 0.45, 1 },    -- enchanting
+    [356] = { 0.3, 0.7, 1 },      -- fishing
+    [393] = { 0.85, 0.45, 0.3 },  -- skinning
+    [755] = { 1, 0.3, 0.45 },     -- jewelcrafting
+    [773] = { 0.4, 0.85, 0.95 },  -- inscription
+}
+
+local function ShowCraft(line, name, rank)
+    local color = CRAFT_COLORS[line] or GOLD
+    local ox, oy = VFX.Origin()
+    for i = 1, Scaled(16) do
+        Bit({
+            texture = GLINT, add = true, color = color, w = 12 + random() * 12,
+            x = ox + (random() - 0.5) * 40, y = oy - 20,
+            dx = (random() - 0.5) * 160, dy = 50 + random() * 90, t1 = 0.35 + random() * 0.2,
+            dx2 = (random() - 0.5) * 40, dy2 = -90 - random() * 60, t2 = 0.5 + random() * 0.3,
+        })
+    end
+    if name and rank then
+        VFX.ShowText(("|cff%02x%02x%02x%s %d|r"):format(color[1] * 255, color[2] * 255, color[3] * 255, name, rank))
+    end
+end
+
+local function Confetti(x, y, dx, dy, t, dx2, dy2, t2, smooth)
+    Bit({
+        texture = WHITE, color = PARTY[random(#PARTY)], flutter = true,
+        w = 5 + random() * 5, h = 9 + random() * 7,
+        x = x, y = y, dx = dx, dy = dy, t1 = t, smooth1 = smooth,
+        dx2 = dx2, dy2 = dy2, t2 = t2, smooth2 = smooth == "NONE" and "NONE" or "IN",
+    })
+end
+
+-- A boss beaten, in four beats: a skull slams in under the boss's name, it
+-- bursts into shards, confetti cannons fire from both lower corners, and
+-- fireworks go up while more confetti rains down.
+local function ShowBoss(name)
+    local layer = VFX.Layer()
+    local W, H = layer:GetWidth(), layer:GetHeight()
+    local x, y = W / 2, H * 0.64
+    local burst = POP + 0.75
+
+    Flash(x, y, 420, EMBER)
+    Icon(SKULL, nil, 120, x, y, nil, nil, burst - POP)
+    -- The name can be secret: handed on as it is, never looked at.
+    if Secret(name) or type(name) == "string" then VFX.ShowText(name) end
+
+    C_Timer.After(burst, function()
+        Flash(x, y, 700, GOLD)
+        Flash(x, y, 380, EMBER)
+        Ring(x, y, Scaled(22), 300, EMBER, WHITE, 11)
+        Ring(x, y, Scaled(26), 230, GOLD, nil, 26)
+    end)
+
+    for i = 1, Scaled(70) do
+        local side = i % 2 == 0 and 1 or -1
+        C_Timer.After(burst + 0.1 + random() * 0.5, function()
+            local reach, up = W * (0.08 + random() * 0.36), H * (0.4 + random() * 0.45)
+            Confetti(W / 2 + side * W * 0.5, H * 0.04, -side * reach, up, 0.7 + random() * 0.3,
+                -side * reach * 0.25, -up * 0.8, 1.6 + random() * 0.8)
+        end)
+    end
+
+    C_Timer.After(burst + 0.7, function() Fireworks(5, Scaled(14)) end)
+
+    for i = 1, Scaled(60) do
+        C_Timer.After(burst + 0.8 + random() * 1.6, function()
+            local fall, sway = H * (0.5 + random() * 0.3), (random() - 0.5) * 120
+            local t = 1.6 + random() * 0.9
+            Confetti(W * random(), H + 12, sway, -fall, t, -sway * 0.3, -fall * 0.35, t * 0.35, "NONE")
+        end)
+    end
+end
+
+local function ShowKey(level)
+    Fireworks(min(12, 3 + floor(level / 2)), Scaled(min(26, 12 + level)))
+    if level > 0 then VFX.ShowText("|cffffd633+" .. level .. "|r") end
+end
+
+-- ── Loot lines ──────────────────────────────────────────────────────────────
+
+-- How the game's "you receive" lines begin in this language. Built once.
+local lootStarts
+local function IsOwnLoot(msg)
+    if not lootStarts then
+        lootStarts = {}
+        for _, name in ipairs({ "LOOT_ITEM_SELF", "LOOT_ITEM_PUSHED_SELF", "LOOT_ITEM_BONUS_ROLL_SELF", "LOOT_ITEM_CREATED_SELF" }) do
+            local start = type(_G[name]) == "string" and _G[name]:match("^([^%%]+)%%")
+            if start then lootStarts[#lootStarts + 1] = start end
+        end
+    end
+    for _, start in ipairs(lootStarts) do
+        if msg:sub(1, #start) == start then return true end
+    end
+    return false
+end
+
+local HEX_QUALITY = { ["0070dd"] = 3, ["a335ee"] = 4, ["ff8000"] = 5, ["e6cc80"] = 6, ["00ccff"] = 7 }
+
+local function OnLoot(msg)
+    if Secret(msg) or type(msg) ~= "string" or not IsOwnLoot(msg) then return end
+    local id = tonumber(msg:match("|Hitem:(%d+)"))
+    if not id then return end
+    -- From the link's own colour; the item itself may not be loaded yet.
+    local hex = msg:match("|cff(%x%x%x%x%x%x)|Hitem")
+    local quality = tonumber(msg:match("|cnIQ(%d+):")) or (hex and HEX_QUALITY[hex:lower()])
+    if not quality or quality < (Settings().lootFrom or 3) then return end
+    local instant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    if not instant then return end
+    local ok, _, _, _, _, texture, class = pcall(instant, id)
+    if not (ok and texture) then return end
+    -- Blue crafting materials drop by the dozen.
+    if class == 7 and quality < 4 then return end
+    QueueLoot(texture, quality)
+end
+
+-- ── Mounts, pets and toys ───────────────────────────────────────────────────
+
+local function CollectedIcon(event, id)
+    if Secret(id) or id == nil then return nil end
+    local ok, icon
+    if event == "NEW_MOUNT_ADDED" and C_MountJournal and C_MountJournal.GetMountInfoByID then
+        local _
+        ok, _, _, icon = pcall(C_MountJournal.GetMountInfoByID, id)
+    elseif event == "NEW_PET_ADDED" and C_PetJournal and C_PetJournal.GetPetInfoByPetID then
+        ok, icon = pcall(function() return (select(9, C_PetJournal.GetPetInfoByPetID(id))) end)
+    elseif event == "NEW_TOY_ADDED" then
+        local instant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+        if instant then ok, icon = pcall(function() return (select(5, instant(id))) end) end
+    end
+    return ok and icon or nil
+end
+
+-- ── Professions ─────────────────────────────────────────────────────────────
+
+local ranks = {}
+
+-- Reads every profession's rank; with `show`, a point or a few gained sparks.
+-- A bigger jump is the game still loading, or another expansion's skill.
+local function ReadCrafts(show)
+    if not (GetProfessions and GetProfessionInfo) then return end
+    local got = { pcall(GetProfessions) }
+    if not got[1] then return end
+    for i = 2, 7 do
+        if got[i] then
+            local ok, name, _, rank, _, _, _, line = pcall(GetProfessionInfo, got[i])
+            rank, line = VFX.Plain(rank), VFX.Plain(line)
+            if ok and rank and line then
+                local before = ranks[line]
+                ranks[line] = rank
+                if show and before and before > 0 and rank > before and rank - before <= 10 then
+                    ShowCraft(line, name, rank)
+                end
+            end
+        end
+    end
+end
+
+-- ── Quests ──────────────────────────────────────────────────────────────────
+
+local finished = {}
+
+local function QuestComplete(id)
+    local ask = (C_QuestLog and C_QuestLog.IsComplete) or IsQuestComplete
+    if not ask then return false end
+    local ok, done = pcall(ask, id)
+    return ok and not Secret(done) and done == true
+end
+
+local function OnQuestProgress(id)
+    if not VFX.Plain(id) or finished[id] then return end
+    -- The event comes a moment before the quest log itself changes.
+    C_Timer.After(0.5, function()
+        if finished[id] or not QuestComplete(id) then return end
+        finished[id] = true
+        ShowQuestDone()
+    end)
+end
+
+-- ── Keys ────────────────────────────────────────────────────────────────────
+
+local function OnKeyDone()
+    local C = C_ChallengeMode
+    if not (C and C.GetChallengeCompletionInfo) then return end
+    local ok, info = pcall(C.GetChallengeCompletionInfo)
+    if not ok or type(info) ~= "table" or Secret(info.onTime) or not info.onTime then return end
+    ShowKey(VFX.Plain(info.level) or 0)
+end
+
+-- ── Watching ────────────────────────────────────────────────────────────────
+
+local events = CreateFrame("Frame")
+events:SetScript("OnEvent", function(_, event, a1, a2, _, _, a5)
+    local s = Settings()
+    if not (s and s.enabled) then return end
+    if event == "CHAT_MSG_LOOT" then
+        if s.loot then OnLoot(a1) end
+    elseif event == "NEW_MOUNT_ADDED" or event == "NEW_PET_ADDED" or event == "NEW_TOY_ADDED" then
+        local icon = s.collected and CollectedIcon(event, a1)
+        if icon then ShowCollected(icon) end
+    elseif event == "ACHIEVEMENT_EARNED" then
+        -- a2: already earned on another character. The pop-up needs a moment.
+        if s.achievement and not (Secret(a2) or a2) then C_Timer.After(0.5, ShowAchievement) end
+    elseif event == "QUEST_WATCH_UPDATE" then
+        if s.questDone then OnQuestProgress(a1) end
+    elseif event == "QUEST_REMOVED" or event == "QUEST_TURNED_IN" then
+        if VFX.Plain(a1) then finished[a1] = nil end
+    elseif event == "SKILL_LINES_CHANGED" then
+        ReadCrafts(s.craft)
+    elseif event == "ENCOUNTER_END" then
+        if s.boss and VFX.Plain(a5) == 1 then ShowBoss(a2) end
+    elseif event == "CHALLENGE_MODE_COMPLETED" then
+        -- The result is ready a moment after the event.
+        if s.key then C_Timer.After(1, OnKeyDone) end
+    end
+end)
+
+local WATCHED = {
+    "CHAT_MSG_LOOT", "NEW_MOUNT_ADDED", "NEW_PET_ADDED", "NEW_TOY_ADDED", "ACHIEVEMENT_EARNED",
+    "QUEST_WATCH_UPDATE", "QUEST_REMOVED", "QUEST_TURNED_IN", "SKILL_LINES_CHANGED",
+    "ENCOUNTER_END", "CHALLENGE_MODE_COMPLETED",
+}
+
+function Moments:Start()
+    VFX.Layer()   -- every moment measures from it, so it has to exist
+    ReadCrafts(false)
+    for _, event in ipairs(WATCHED) do
+        pcall(events.RegisterEvent, events, event)   -- not every client has them all
+    end
+end
+
+function Moments:Stop()
+    events:UnregisterAllEvents()
+end
+
+-- Money left the bags (from ScreenVFX.lua): `before` is what there was. Big
+-- is a tenth of it and at least a gold piece, or a thousand gold outright.
+function Moments:OnSpent(copper, before)
+    local s = Settings()
+    if not (s and s.spend) then return end
+    if copper >= 10000000 or (copper >= 10000 and copper >= before * 0.1) then ShowSpent(copper) end
+end
+
+-- /oxvfx <name> and the options' buttons. True when the name is one of ours.
+local TESTS = {
+    loot = function() ShowLoot("Interface\\Icons\\INV_Sword_39", random(3, 5)) end,
+    mount = function() ShowCollected("Interface\\Icons\\Ability_Mount_RidingHorse") end,
+    spend = function() ShowSpent(random(1000, 5000) * 10000) end,
+    achievement = ShowAchievement,
+    done = ShowQuestDone,
+    craft = function()
+        local lines = {}
+        for line in pairs(CRAFT_COLORS) do lines[#lines + 1] = line end
+        ShowCraft(lines[random(#lines)])
+    end,
+    boss = function() ShowBoss("Ragnaros") end,
+    key = function() ShowKey(random(2, 20)) end,
+}
+
+function Moments:Test(what)
+    local run = TESTS[what]
+    if not run then return false end
+    VFX.Layer()
+    run()
+    return true
+end

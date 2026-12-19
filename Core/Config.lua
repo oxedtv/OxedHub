@@ -2,7 +2,7 @@ local addonName, OxedHub = ...
 
 -- Configuration and Constants
 OxedHub.CONFIG = {
-    VERSION = "2.5.7",
+    VERSION = "2.5.8",
     DB_VERSION = 1,
 
     -- Shown in the Export/Import "About" panel. Edit freely.

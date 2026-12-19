@@ -10,6 +10,8 @@
 --     same way and fly into your bags.
 --   * Spiders: colourful spiders dash across the screen, during Hallow's End
 --     or always (Spiders.lua, in this folder).
+--   * Moments: good loot, new mounts, achievements, bosses and the like
+--     (Moments.lua, loaded after this file).
 --
 -- Nothing runs between gains. A crystal or coin is a frame of plain colour
 -- triangles (corners placed with SetVertexOffset, set once when it is made)
@@ -45,6 +47,16 @@ local DEFAULTS = {
     spiders = "off",     -- "off", "event" (Hallow's End) or "always"; off until chosen
     deathSpiders = false, -- a swarm of spiders when you die; off until chosen
     spidersOff = false,  -- every spider off at once, whatever else says
+    -- Moments.lua:
+    loot    = true,      -- good loot flies into the bags
+    lootFrom = 3,        -- from this quality up: 3 rare, 4 epic, 5 legendary
+    collected = true,    -- a new mount, pet or toy
+    spend   = true,      -- coins spill out on a big purchase
+    achievement = true,
+    questDone = true,    -- a quest's last objective
+    craft   = true,      -- a profession point
+    boss    = true,      -- skull, confetti and fireworks
+    key     = true,      -- fireworks for a key in time
 }
 
 local settings
@@ -525,6 +537,14 @@ local function MoneyBurst(copper)
     ShowText("|cffffffff+" .. shown .. "|r")
 end
 
+-- What Moments.lua draws with.
+do
+    local VFX = OxedHub.ScreenVFX
+    function VFX.Layer() BuildLayer(); return layer end
+    function VFX.GetSettings() return settings end
+    VFX.Plain, VFX.Origin, VFX.BagPoint, VFX.ShowText = Plain, Origin, BagPoint, ShowText
+end
+
 -- ── Watching the gains ──────────────────────────────────────────────────────
 
 local lastXP, lastMax, lastHonor, lastHonorMax, lastMoney
@@ -584,8 +604,10 @@ end
 local function OnMoney()
     local cur = Read(GetMoney)
     if not (cur and lastMoney) then lastMoney = cur; return end
-    local gained = cur - lastMoney
+    local before, gained = lastMoney, cur - lastMoney
     lastMoney = cur
+    local M = OxedHub.ScreenVFX.Moments
+    if gained < 0 and M then M:OnSpent(-gained, before) end
     if gained <= 0 or not settings.money then return end
     if pendingMoney == 0 then
         C_Timer.After(0.3, function()
@@ -671,21 +693,26 @@ local function Start()
     events:RegisterEvent("PLAYER_ENTERING_WORLD")
     events:RegisterEvent("CHAT_MSG_COMBAT_FACTION_CHANGE")
     pcall(events.RegisterEvent, events, "HONOR_XP_UPDATE")   -- not in every client
+    if OxedHub.ScreenVFX.Moments then OxedHub.ScreenVFX.Moments:Start() end
     RefreshSpiders()
 end
 
 local function Stop()
     events:UnregisterAllEvents()
+    if OxedHub.ScreenVFX.Moments then OxedHub.ScreenVFX.Moments:Stop() end
     RefreshSpiders()
 end
 
 -- ── Trying it out ───────────────────────────────────────────────────────────
 
--- /oxvfx [xp | quest | honor | rep | level | gold | rich | death]: a burst
+-- /oxvfx [xp | quest | honor | rep | level | gold | rich | death | loot |
+-- mount | spend | achievement | done | craft | boss | key]: a burst
 -- (or the death swarm) now, module on or off. /oxspiders lets the spiders
 -- out until it is typed again.
 local function Test(what)
     what = (what or ""):lower():match("^%s*(%S*)") or ""
+    local M = OxedHub.ScreenVFX.Moments
+    if M and M:Test(what) then return end
     if what == "level" then
         GainBurst("level", (UnitLevel and Plain(UnitLevel("player")) or 1) + 1, 1)
     elseif what == "honor" then
@@ -727,6 +754,8 @@ local TABS = {
       intro = "Red crystals for honor and green ones for reputation, into the same bar." },
     { key = "gold",    name = "Gold",
       intro = "Gold, silver and copper coins spin out and fly into your bags when you gain money." },
+    { key = "moments", name = "Moments",
+      intro = "Small celebrations for the good moments. Each has its own switch." },
     { key = "spiders", name = "Spiders",
       intro = "|cffff9a3cIn development.|r Colourful spiders dashing across the screen." },
     { key = "general", name = "General",
@@ -885,6 +914,41 @@ local BUILD = {
         })
         right:AddNote("/oxvfx gold or rich does the same.")
     end,
+    moments = function(left, right)
+        left:Heading("Loot and money")
+        left:AddCheckbox(settings, "loot", "Good loot flies into your bags",
+            "Its icon, with a trail in the colour of its quality. Epic and better also flash.")
+        left:AddChoice(settings, "lootFrom", "Loot from", {
+            { value = 3, text = "Rare" },
+            { value = 4, text = "Epic" },
+            { value = 5, text = "Legendary" },
+        })
+        left:AddCheckbox(settings, "collected", "Fireworks for a new mount, pet or toy")
+        left:AddCheckbox(settings, "spend", "Coins spill out on a big purchase",
+            "A tenth of your money or more, or a thousand gold.")
+        left:Heading("Progress")
+        left:AddCheckbox(settings, "achievement", "Golden stars for an achievement")
+        left:AddCheckbox(settings, "questDone", "A tick when a quest's last objective is done")
+        left:AddCheckbox(settings, "craft", "Sparks for a profession point")
+
+        right:Heading("Fights")
+        right:AddCheckbox(settings, "boss", "A big finish when a boss is beaten",
+            "A skull bursts over the boss's name, confetti flies from both sides and fireworks go up.")
+        if OxedHub.IsMainline then
+            right:AddCheckbox(settings, "key", "Fireworks for a Mythic+ key in time",
+                "The higher the key, the more of them.")
+        end
+        right:Heading("Try it")
+        local function Try(text, what)
+            return { text = text, width = 118, onClick = function() Test(what) end }
+        end
+        Buttons(right, { Try("Loot", "loot"), Try("Mount", "mount"), Try("Purchase", "spend") })
+        Buttons(right, { Try("Achievement", "achievement"), Try("Quest", "done"), Try("Profession", "craft") })
+        local last = { Try("Boss", "boss") }
+        if OxedHub.IsMainline then last[2] = Try("Key", "key") end
+        Buttons(right, last)
+        right:AddNote("The game can hide loot messages from addons during a fight or in an instance. Such an item shows nothing.")
+    end,
     spiders = function(left, right)
         left:Heading("Spiders")
         left:AddCheckbox(settings, "spidersOff", "Turn all spiders off",
@@ -991,13 +1055,14 @@ loginFrame:SetScript("OnEvent", function(self)
     OxedHub.ModuleAPI:Register({
         id       = "screenvfx",
         name     = "Oxed Screen VFX",
-        version  = "1.0.0",
+        version  = "1.1.0",
         author   = "Oxed",
         category = "character",
         added    = 20261218,
-        updated  = 20261218,
+        updated  = 20261219,
         keywords = { "xp", "experience", "honor", "reputation", "level", "gold", "coins", "money",
-                     "spiders", "halloween", "bubbles", "crystals", "effect", "fun" },
+                     "spiders", "halloween", "bubbles", "crystals", "effect", "fun",
+                     "loot", "mount", "achievement", "confetti", "fireworks", "boss", "quest", "profession" },
         desc     = "Crystals for XP, coins for gold flying into your bags, spiders on screen. Just for fun.",
         icon     = "Interface\\Icons\\INV_Misc_Gem_Amethyst_02",
         defaults = DEFAULTS,

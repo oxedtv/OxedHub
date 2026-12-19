@@ -70,6 +70,13 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.5.8",
+        lines = {
+            { "NEW", "Oxed Screen VFX: a new Moments tab. Good loot flies into your bags, a new mount, pet or toy gets fireworks, coins spill out on a big purchase, and achievements, finished quests, profession points and beaten bosses each have their own effect and switch.", "both" },
+            { "NEW", "Oxed Screen VFX: fireworks for a Mythic+ key in time, more of them the higher the key.", "midnight" },
+        },
+    },
+    {
         version = "2.5.7",
         lines = {
             { "NEW", "Oxed Screen VFX, a new module: crystals burst from you into the XP bar when you gain experience, honor or reputation, coins fly into your bags when you gain money, and a new level is a golden burst. Kills, quests, honor, reputation and gold each have their own switch. /oxvfx", "both" },
