@@ -12,6 +12,7 @@
 --     or always (Spiders.lua, in this folder).
 --   * Moments: good loot, new mounts, achievements, bosses and the like
 --     (Moments.lua, loaded after this file).
+--   * Combo: kills in a row count up and make the crystals bigger (Combo.lua).
 --
 -- Nothing runs between gains. A crystal or coin is a frame of plain colour
 -- triangles (corners placed with SetVertexOffset, set once when it is made)
@@ -42,8 +43,18 @@ local DEFAULTS = {
     honor   = true,
     rep     = true,
     money   = true,
-    text    = true,      -- the "+1,234 experience" line
-    amount  = 100,       -- percent: how many pieces for a gain
+    -- Each section has its own look (a key of STYLES, "coin" or "mix"), share
+    -- of pieces in percent, and line such as "+1,234 experience".
+    xpStyle    = "gem",  xpAmount    = 100, xpText    = true,
+    levelStyle = "gem",  levelAmount = 100, levelText = true,
+    honorStyle = "gem",  honorAmount = 100, honorText = true,
+    repStyle   = "gem",  repAmount   = 100, repText   = true,
+    moneyStyle = "coin", moneyAmount = 100, moneyText = true,
+    momentsStyle = "spark", momentsAmount = 100, momentsText = true,  -- sparks: Moments.lua
+    comboStyle = "spark",
+    combo   = true,      -- kills in a row (Combo.lua)
+    comboTime = 15,      -- seconds a combo waits for the next kill
+    comboSide = "right", -- of your character: "left" or "right"
     spiders = "off",     -- "off", "event" (Hallow's End) or "always"; off until chosen
     deathSpiders = false, -- a swarm of spiders when you die; off until chosen
     spidersOff = false,  -- every spider off at once, whatever else says
@@ -61,6 +72,26 @@ local DEFAULTS = {
 
 local settings
 local optionsWindow
+
+-- One setting of a section: Of("xp", "Amount") is settings.xpAmount.
+local function Of(section, what)
+    local value = settings and settings[section .. what]
+    if value == nil then return DEFAULTS[section .. what] end
+    return value
+end
+
+-- 2.5.8 and before had one line and one amount for everything: hand them to
+-- every section once, so nobody's choice is lost.
+local function SplitOldSettings(config)
+    for _, section in ipairs({ "xp", "level", "honor", "rep", "money", "moments" }) do
+        if config[section .. "Text"] == nil then config[section .. "Text"] = config.text end
+        if config[section .. "Amount"] == nil then config[section .. "Amount"] = config.amount end
+        if section ~= "money" and section ~= "moments" and config[section .. "Style"] == nil then
+            config[section .. "Style"] = config.style
+        end
+    end
+    config.text, config.amount, config.style = nil, nil, nil
+end
 
 local GLINT = "Interface\\Cooldown\\star4"                          -- a four-point additive glint
 local DOT   = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask"   -- a white disc
@@ -130,10 +161,73 @@ do
     end
 end
 
+-- A five-pointed star, each point half light and half dark.
+local STAR = {}
+do
+    local centre = { 0, 0 }
+    local tips, waist = Ring(5, 1.15, PI / 2), Ring(5, 0.5, PI / 2 + PI / 5)
+    for k = 0, 4 do
+        Facet(STAR, centre, tips[k], waist[k], 1)
+        Facet(STAR, centre, waist[k], tips[(k + 1) % 5], 3)
+    end
+end
+
+-- A heart, as a fan round its middle.
+local HEART = {}
+do
+    local n, pts = 18, {}
+    for k = 0, n - 1 do
+        local t = -k * 2 * PI / n
+        pts[k] = { 16 * sin(t) ^ 3 / 16,
+                   (13 * cos(t) - 5 * cos(2 * t) - 2 * cos(3 * t) - cos(4 * t)) / 16 }
+    end
+    local centre = { 0, 0 }
+    for k = 0, n - 1 do
+        Facet(HEART, centre, pts[k], pts[(k + 1) % n], (k % 3 == 1) and 3 or 1)
+    end
+end
+
+-- A snowflake: six arms, each a thin blade with two short branches.
+local SNOW = {}
+do
+    for k = 0, 5 do
+        local t = k * PI / 3 + PI / 6
+        local dx, dy = cos(t), sin(t)
+        -- A point so far along the arm and so far to its left.
+        local function P(along, aside)
+            return { (dx * along - dy * aside) * 1.2, (dy * along + dx * aside) * 1.2 }
+        end
+        local centre, tip = { 0, 0 }, P(1, 0)
+        Facet(SNOW, centre, P(0.5, -0.1), tip, 1, 1)
+        Facet(SNOW, centre, tip, P(0.5, 0.1), 3, 1.1)
+        Facet(SNOW, P(0.46, 0), P(0.62, 0), P(0.82, 0.34), 3, 1.1)
+        Facet(SNOW, P(0.62, 0), P(0.46, 0), P(0.82, -0.34), 1, 1)
+    end
+end
+
+-- A cube seen from its corner: a light top, a middling and a dark side.
+local CUBE = {}
+do
+    local p, centre = Ring(6, 1, PI / 6), { 0, 0 }
+    for face, shade in pairs({ [0] = 1.3, [2] = 0.95, [4] = 0.65 }) do
+        Facet(CUBE, centre, p[face], p[face + 1], 1, shade)
+        Facet(CUBE, centre, p[face + 1], p[(face + 2) % 6], 1, shade)
+    end
+end
+
+-- `texture` instead of facets: a picture, tinted in the kind's first colour.
 local SHAPES = {
-    gem  = { tris = GEM,  radius = 9 },
-    coin = { tris = COIN, radius = 10, flip = true },
+    gem   = { tris = GEM,   radius = 9 },
+    coin  = { tris = COIN,  radius = 10, flip = true },
+    star  = { tris = STAR,  radius = 9 },
+    heart = { tris = HEART, radius = 9 },
+    snow  = { tris = SNOW,  radius = 10 },
+    cube  = { tris = CUBE,  radius = 9 },
+    skull = { tris = {}, texture = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_8", radius = 10 },
 }
+
+-- What "a bit of everything" picks from.
+local STYLES = { "gem", "star", "heart", "snow", "cube", "skull" }
 
 -- ── Kinds ───────────────────────────────────────────────────────────────────
 
@@ -157,8 +251,8 @@ local KINDS = {
 -- ── The layer and the pools ─────────────────────────────────────────────────
 
 local layer
-local pools = { gem = {}, coin = {} }   -- pieces waiting to fly
-local made = { gem = 0, coin = 0 }
+local pools, made = {}, {}              -- pieces waiting to fly, and how many exist, by shape
+for key in pairs(SHAPES) do pools[key], made[key] = {}, 0 end
 local texts = {}                        -- the rising "+1,234 experience" lines
 local nextText = 1
 local canCut                            -- nil until asked: can this client move texture corners?
@@ -183,9 +277,9 @@ local function Cut(body, shapeKey)
     end
 
     local facets = {}
-    if not canCut then
+    if not canCut or shape.texture then
         local disc = body:CreateTexture(nil, "ARTWORK")
-        disc:SetTexture(DOT)
+        disc:SetTexture(shape.texture or DOT)
         disc:SetSize(R * 1.8, R * 1.8)
         disc:SetPoint("CENTER")
         return facets, disc
@@ -409,9 +503,9 @@ end
 
 -- ── A burst ─────────────────────────────────────────────────────────────────
 
-local function LaunchOne(c, kind, big, tx, ty)
+local function LaunchOne(c, kind, big, tx, ty, boost)
     local ox, oy = Origin()
-    local scale = big and (1.3 + random() * 0.7) or (0.8 + random() * 0.6)
+    local scale = (big and (1.3 + random() * 0.7) or (0.8 + random() * 0.6)) * (boost or 1)
 
     -- Out in a fan, mostly upwards and to the sides.
     local angle = 0.15 * PI + random() * 0.7 * PI
@@ -447,8 +541,8 @@ local function LaunchOne(c, kind, big, tx, ty)
     c.group:Play()
 end
 
-local function ShowText(text)
-    if not (settings and settings.text) then return end
+local function ShowText(text, section)
+    if not (settings and Of(section, "Text")) then return end
     BuildLayer()
     local fs = texts[nextText]
     if not fs then
@@ -484,23 +578,31 @@ local function ShowText(text)
     fs.group:Play()
 end
 
--- `count` pieces, each of the kind `pick(i)` returns, flying to `target()`.
-local function Burst(count, pick, target, big)
+-- The player's choice of piece for a section.
+local function StyleShape(section)
+    local style = Of(section, "Style")
+    if style == "mix" then return STYLES[random(#STYLES)] end
+    return SHAPES[style] and style or (section == "money" and "coin" or "gem")
+end
+
+-- `count` pieces, each of the kind `pick(i)` returns, flying to `target()`,
+-- in the section's look and `boost` times their usual size.
+local function Burst(section, count, pick, target, big, boost)
     BuildLayer()
     for i = 1, count do
         C_Timer.After((i - 1) * (big and 0.025 or 0.045) + random() * 0.04, function()
             local kind = KINDS[pick(i)]
-            local c = Acquire(kind.shape)
+            local c = Acquire(StyleShape(section))
             if c then
                 local tx, ty = target()
-                LaunchOne(c, kind, big, tx, ty)
+                LaunchOne(c, kind, big, tx, ty, boost)
             end
         end)
     end
 end
 
-local function Scaled(n)
-    return max(1, min(24, floor(n * ((settings and settings.amount) or 100) / 100 + 0.5)))
+local function Scaled(section, n, most)
+    return max(1, min(most or 24, floor(n * Of(section, "Amount") / 100 + 0.5)))
 end
 
 local function Number(value)
@@ -512,10 +614,12 @@ end
 local function GainBurst(kindKey, value, ratio)
     local kind = KINDS[kindKey]
     local big = kindKey == "level"
-    local count = big and 30 or Scaled(2 + (ratio or 0.02) * 80)
-    Burst(count, function() return kindKey end, BarPoint, big)
+    local Combo = OxedHub.ScreenVFX.Combo
+    local boost = kindKey == "xp" and Combo and Combo:Boost() or 1
+    local count = big and Scaled(kindKey, 30, 50) or Scaled(kindKey, (2 + (ratio or 0.02) * 80) * boost)
+    Burst(kindKey, count, function() return kindKey end, BarPoint, big, boost)
     if value then
-        ShowText("|cff" .. kind.hex .. L[kind.label]:format(Number(value)) .. "|r")
+        ShowText("|cff" .. kind.hex .. L[kind.label]:format(Number(value)) .. "|r", kindKey)
     end
 end
 
@@ -525,16 +629,16 @@ end
 local function MoneyBurst(copper)
     local goldValue = copper / 10000
     local big = goldValue >= 1000
-    local count = big and 30 or Scaled(2 + floor(log10(1 + goldValue) * 6 + 0.5))
+    local count = big and Scaled("money", 30, 50) or Scaled("money", 2 + floor(log10(1 + goldValue) * 6 + 0.5))
     local function Pick()
         local r = random()
         if copper >= 10000 then return r < 0.75 and "gold" or "silver" end
         if copper >= 100 then return r < 0.7 and "silver" or "copper" end
         return "copper"
     end
-    Burst(count, Pick, BagPoint, big)
+    Burst("money", count, Pick, BagPoint, big)
     local shown = GetCoinTextureString and GetCoinTextureString(copper) or (Number(copper) .. "c")
-    ShowText("|cffffffff+" .. shown .. "|r")
+    ShowText("|cffffffff+" .. shown .. "|r", "money")
 end
 
 -- What Moments.lua draws with.
@@ -543,6 +647,8 @@ do
     function VFX.Layer() BuildLayer(); return layer end
     function VFX.GetSettings() return settings end
     VFX.Plain, VFX.Origin, VFX.BagPoint, VFX.ShowText = Plain, Origin, BagPoint, ShowText
+    VFX.GainBurst = GainBurst
+    VFX.Of = Of
 end
 
 -- ── Watching the gains ──────────────────────────────────────────────────────
@@ -584,7 +690,9 @@ local function OnXP()
     if gained <= 0 or maxXP <= 0 then return end
     -- A moment's wait: the quest's own event can come just after the XP.
     C_Timer.After(0.2, function()
-        if settings[XPSource()] then GainBurst("xp", gained, gained / maxXP) end
+        local source, Combo = XPSource(), OxedHub.ScreenVFX.Combo
+        if source == "xpKill" and Combo then Combo:OnKillXP() end
+        if settings[source] then GainBurst("xp", gained, gained / maxXP) end
     end)
 end
 
@@ -694,25 +802,31 @@ local function Start()
     events:RegisterEvent("CHAT_MSG_COMBAT_FACTION_CHANGE")
     pcall(events.RegisterEvent, events, "HONOR_XP_UPDATE")   -- not in every client
     if OxedHub.ScreenVFX.Moments then OxedHub.ScreenVFX.Moments:Start() end
+    if OxedHub.ScreenVFX.Combo then OxedHub.ScreenVFX.Combo:Start() end
     RefreshSpiders()
 end
 
 local function Stop()
     events:UnregisterAllEvents()
     if OxedHub.ScreenVFX.Moments then OxedHub.ScreenVFX.Moments:Stop() end
+    if OxedHub.ScreenVFX.Combo then OxedHub.ScreenVFX.Combo:Stop() end
     RefreshSpiders()
 end
 
 -- ── Trying it out ───────────────────────────────────────────────────────────
 
 -- /oxvfx [xp | quest | honor | rep | level | gold | rich | death | loot |
--- mount | spend | achievement | done | craft | boss | key]: a burst
+-- mount | spend | achievement | done | craft | boss | key | combo]: a burst
 -- (or the death swarm) now, module on or off. /oxspiders lets the spiders
 -- out until it is typed again.
 local function Test(what)
     what = (what or ""):lower():match("^%s*(%S*)") or ""
     local M = OxedHub.ScreenVFX.Moments
     if M and M:Test(what) then return end
+    if what == "combo" then
+        if OxedHub.ScreenVFX.Combo then OxedHub.ScreenVFX.Combo:Test() end
+        return
+    end
     if what == "level" then
         GainBurst("level", (UnitLevel and Plain(UnitLevel("player")) or 1) + 1, 1)
     elseif what == "honor" then
@@ -754,12 +868,12 @@ local TABS = {
       intro = "Red crystals for honor and green ones for reputation, into the same bar." },
     { key = "gold",    name = "Gold",
       intro = "Gold, silver and copper coins spin out and fly into your bags when you gain money." },
+    { key = "combo",   name = "Combo",
+      intro = "Kills in a row count up beside you, and the crystals grow with them." },
     { key = "moments", name = "Moments",
       intro = "Small celebrations for the good moments. Each has its own switch." },
     { key = "spiders", name = "Spiders",
       intro = "|cffff9a3cIn development.|r Colourful spiders dashing across the screen." },
-    { key = "general", name = "General",
-      intro = "For every effect: the line that rises from a burst, and how much is shown." },
 }
 
 -- A gold heading with a line under it, starting a part of a column.
@@ -869,6 +983,34 @@ local function ShowTab(w, key)
     end
 end
 
+local CRYSTAL_LOOKS = {
+    { value = "gem",   text = "Crystals" },
+    { value = "star",  text = "Stars" },
+    { value = "heart", text = "Hearts" },
+    { value = "snow",  text = "Snowflakes" },
+    { value = "cube",  text = "Cubes" },
+    { value = "skull", text = "Skulls" },
+    { value = "mix",   text = "A bit of everything" },
+}
+local COIN_LOOKS = { { value = "coin", text = "Coins" } }
+for _, look in ipairs(CRYSTAL_LOOKS) do COIN_LOOKS[#COIN_LOOKS + 1] = look end
+local SPARK_LOOKS = {
+    { value = "spark",   text = "Sparks" },
+    { value = "star",    text = "Stars" },
+    { value = "diamond", text = "Diamonds" },
+    { value = "moon",    text = "Moons" },
+    { value = "skull",   text = "Skulls" },
+    { value = "mix",     text = "A bit of everything" },
+}
+
+-- The rows every section ends with: its look, how much of it, its line.
+-- Choosing a look shows it at once (`test`).
+local function LookRows(col, section, looks, test)
+    col:AddChoice(settings, section .. "Style", "Look", looks, function() Test(test) end)
+    col:AddSlider(settings, section .. "Amount", "How many", 25, 200, 25, "%s: %d%%")
+    col:AddCheckbox(settings, section .. "Text", "Show the rising line of text")
+end
+
 local BUILD = {
     xp = function(left, right)
         left:Heading("Experience")
@@ -876,8 +1018,10 @@ local BUILD = {
         left:AddCheckbox(settings, "xpQuest", "Crystals for experience from quests")
         left:AddCheckbox(settings, "xpOther", "Crystals for other experience",
             "Exploring, gathering, the end of a dungeon and the like.")
+        LookRows(left, "xp", CRYSTAL_LOOKS, "quest")
         left:Heading("New level")
         left:AddCheckbox(settings, "level", "A golden burst on a new level")
+        LookRows(left, "level", CRYSTAL_LOOKS, "level")
 
         right:Heading("Try it")
         Buttons(right, {
@@ -891,8 +1035,10 @@ local BUILD = {
     honor = function(left, right)
         left:Heading("Honor")
         left:AddCheckbox(settings, "honor", "Crystals for honor")
+        LookRows(left, "honor", CRYSTAL_LOOKS, "honor")
         left:Heading("Reputation")
         left:AddCheckbox(settings, "rep", "Crystals for reputation")
+        LookRows(left, "rep", CRYSTAL_LOOKS, "rep")
         left:AddNote("A loss of reputation shows nothing.")
 
         right:Heading("Try it")
@@ -905,6 +1051,7 @@ local BUILD = {
     gold = function(left, right)
         left:Heading("Gold")
         left:AddCheckbox(settings, "money", "Coins flying into your bags for money")
+        LookRows(left, "money", COIN_LOOKS, "gold")
         left:AddNote("Loot, quests, mail and sales alike. Several sales in a moment make one burst; a thousand gold or more is a big one.")
 
         right:Heading("Try it")
@@ -913,6 +1060,24 @@ local BUILD = {
             { text = "Lots of gold", onClick = function() Test("rich") end, width = 140 },
         })
         right:AddNote("/oxvfx gold or rich does the same.")
+    end,
+    combo = function(left, right)
+        left:Heading("Combo")
+        left:AddCheckbox(settings, "combo", "Count kills in a row",
+            "x2, x3, x4 and on, with a flash at 5, 10, 20 and every ten after.", function()
+                if OxedHub.ScreenVFX.Combo then OxedHub.ScreenVFX.Combo:Reset() end
+            end)
+        left:AddSlider(settings, "comboTime", "Time for the next kill", 5, 40, 1, "%s: %d s")
+        left:AddChoice(settings, "comboSide", "Side of the screen", {
+            { value = "right", text = "Right" },
+            { value = "left",  text = "Left" },
+        })
+        left:AddChoice(settings, "comboStyle", "Look", SPARK_LOOKS, function() Test("combo") end)
+
+        right:Heading("Try it")
+        Buttons(right, { { text = "Combo", onClick = function() Test("combo") end } })
+        right:AddNote("/oxvfx combo does the same.")
+        right:AddNote("Your own kills and your pet's count. In dungeons and raids the game hides who made the kill, so the whole group's count there. Dying ends the combo.")
     end,
     moments = function(left, right)
         left:Heading("Loot and money")
@@ -938,6 +1103,8 @@ local BUILD = {
             right:AddCheckbox(settings, "key", "Fireworks for a Mythic+ key in time",
                 "The higher the key, the more of them.")
         end
+        right:Heading("For all of these")
+        LookRows(right, "moments", SPARK_LOOKS, "done")
         right:Heading("Try it")
         local function Try(text, what)
             return { text = text, width = 118, onClick = function() Test(what) end }
@@ -979,14 +1146,7 @@ local BUILD = {
         })
         right:AddNote("/oxvfx death sets off the swarm; /oxspiders lets the spiders out until you type it again.")
     end,
-    general = function(left, right)
-        left:Heading("On screen")
-        left:AddCheckbox(settings, "text", "Show how much, rising from the burst")
-        left:AddSlider(settings, "amount", "How many crystals and coins", 25, 200, 25, "%s: %d%%")
 
-        right:Heading("Where")
-        right:AddNote("Pieces start from the middle of the screen, a little low, where your character stands in the usual camera, and fly to the XP bar or the backpack button.")
-    end,
 }
 
 local function ShowOptions()
@@ -1046,6 +1206,7 @@ loginFrame:SetScript("OnEvent", function(self)
         config = {}
         OxedHubDB.modules.screenvfx = config
     end
+    SplitOldSettings(config)
     for key, value in pairs(DEFAULTS) do
         if config[key] == nil then config[key] = value end
     end
@@ -1055,14 +1216,14 @@ loginFrame:SetScript("OnEvent", function(self)
     OxedHub.ModuleAPI:Register({
         id       = "screenvfx",
         name     = "Oxed Screen VFX",
-        version  = "1.1.0",
+        version  = "1.2.0",
         author   = "Oxed",
         category = "character",
         added    = 20261218,
-        updated  = 20261219,
+        updated  = 20261220,
         keywords = { "xp", "experience", "honor", "reputation", "level", "gold", "coins", "money",
                      "spiders", "halloween", "bubbles", "crystals", "effect", "fun",
-                     "loot", "mount", "achievement", "confetti", "fireworks", "boss", "quest", "profession" },
+                     "loot", "mount", "achievement", "confetti", "fireworks", "combo", "kills", "boss", "quest", "profession" },
         desc     = "Crystals for XP, coins for gold flying into your bags, spiders on screen. Just for fun.",
         icon     = "Interface\\Icons\\INV_Misc_Gem_Amethyst_02",
         defaults = DEFAULTS,

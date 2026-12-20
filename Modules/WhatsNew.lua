@@ -70,6 +70,13 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.5.9",
+        lines = {
+            { "NEW", "Oxed Screen VFX: combo. Kills in a row count up beside you, x2, x3 and on, the experience crystals grow with them, and round numbers go off with a flash. Set the time and the side on the Combo tab, or turn it off there.", "both" },
+            { "NEW", "Oxed Screen VFX: every section has its own look, amount and text. Experience, a new level, honor, reputation and money can each be crystals, stars, hearts, snowflakes, cubes, skulls or a bit of everything. The General tab is gone, and what you set there was kept.", "both" },
+        },
+    },
+    {
         version = "2.5.8",
         lines = {
             { "NEW", "Oxed Screen VFX: a new Moments tab. Good loot flies into your bags, a new mount, pet or toy gets fireworks, coins spill out on a big purchase, and achievements, finished quests, profession points and beaten bosses each have their own effect and switch.", "both" },

@@ -50,8 +50,7 @@ local function Settings() return VFX.GetSettings() end
 local function Secret(v) return issecretvalue and issecretvalue(v) or false end
 
 local function Scaled(n)
-    local s = Settings()
-    return max(1, floor(n * ((s and s.amount) or 100) / 100 + 0.5))
+    return max(1, floor(n * VFX.Of("moments", "Amount") / 100 + 0.5))
 end
 
 local function SetFade(anim, from, to)
@@ -147,9 +146,29 @@ local function Bit(o)
     b.group:Play()
 end
 
--- A ring of pieces thrown out from a point, then falling as they fade.
-local function Ring(x, y, count, reach, color, texture, size)
+-- What the sparks can be instead: the game's raid marks, in their own colours.
+local SPARKS = {
+    star    = STAR,
+    diamond = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_3",
+    moon    = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_5",
+    skull   = SKULL,
+}
+local MIX = { "spark", "star", "diamond", "moon", "skull" }
+
+-- The player's choice for a section, as a texture; nil is the plain spark.
+local function SparkTexture(section)
+    local style = VFX.Of(section, "Style")
+    if style == "mix" then style = MIX[random(#MIX)] end
+    return SPARKS[style]
+end
+
+-- A ring of pieces thrown out from a point, then falling as they fade: the
+-- given texture, or the section's sparks.
+local function Ring(x, y, count, reach, color, given, size, section)
     for i = 1, count do
+        local texture = given or SparkTexture(section or "moments")
+        local color = color
+        if texture and not given then color = nil end   -- a mark keeps its own colours
         local angle = (i + random() * 0.6) * 2 * PI / count
         local far = reach * (0.55 + random() * 0.45)
         Bit({
@@ -284,6 +303,9 @@ local function Icon(texture, color, size, x, y, tx, ty, hold)
     end
 end
 
+-- For Combo.lua.
+Moments.Flash, Moments.Ring = Flash, Ring
+
 -- ── The moments ─────────────────────────────────────────────────────────────
 
 local function QualityColor(quality)
@@ -349,7 +371,7 @@ local function ShowSpent(copper)
         end)
     end
     if GetCoinTextureString then
-        VFX.ShowText("|cffffffff-" .. GetCoinTextureString(copper) .. "|r")
+        VFX.ShowText("|cffffffff-" .. GetCoinTextureString(copper) .. "|r", "moments")
     end
 end
 
@@ -415,7 +437,7 @@ local function ShowCraft(line, name, rank)
         })
     end
     if name and rank then
-        VFX.ShowText(("|cff%02x%02x%02x%s %d|r"):format(color[1] * 255, color[2] * 255, color[3] * 255, name, rank))
+        VFX.ShowText(("|cff%02x%02x%02x%s %d|r"):format(color[1] * 255, color[2] * 255, color[3] * 255, name, rank), "moments")
     end
 end
 
@@ -440,7 +462,7 @@ local function ShowBoss(name)
     Flash(x, y, 420, EMBER)
     Icon(SKULL, nil, 120, x, y, nil, nil, burst - POP)
     -- The name can be secret: handed on as it is, never looked at.
-    if Secret(name) or type(name) == "string" then VFX.ShowText(name) end
+    if Secret(name) or type(name) == "string" then VFX.ShowText(name, "moments") end
 
     C_Timer.After(burst, function()
         Flash(x, y, 700, GOLD)
@@ -471,7 +493,7 @@ end
 
 local function ShowKey(level)
     Fireworks(min(12, 3 + floor(level / 2)), Scaled(min(26, 12 + level)))
-    if level > 0 then VFX.ShowText("|cffffd633+" .. level .. "|r") end
+    if level > 0 then VFX.ShowText("|cffffd633+" .. level .. "|r", "moments") end
 end
 
 -- ── Loot lines ──────────────────────────────────────────────────────────────
