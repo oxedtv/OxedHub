@@ -13,6 +13,8 @@
 --   * Moments: good loot, new mounts, achievements, bosses and the like
 --     (Moments.lua, loaded after this file).
 --   * Combo: kills in a row count up and make the crystals bigger (Combo.lua).
+--   * Milestones: back to life, new ranks, player kills, round numbers and
+--     New Year (Milestones.lua).
 --
 -- Nothing runs between gains. A crystal or coin is a frame of plain colour
 -- triangles (corners placed with SetVertexOffset, set once when it is made)
@@ -68,6 +70,12 @@ local DEFAULTS = {
     craft   = true,      -- a profession point
     boss    = true,      -- skull, confetti and fireworks
     key     = true,      -- fireworks for a key in time
+    -- Milestones.lua:
+    revive  = true,      -- back to life
+    repRank = true,      -- a new rank or renown level
+    pvpKill = true,
+    round   = true,      -- round numbers of gold, kills and mounts
+    newYear = true,      -- midnight on December 31
 }
 
 local settings
@@ -716,6 +724,7 @@ local function OnMoney()
     lastMoney = cur
     local M = OxedHub.ScreenVFX.Moments
     if gained < 0 and M then M:OnSpent(-gained, before) end
+    if gained > 0 and OxedHub.ScreenVFX.Milestones then OxedHub.ScreenVFX.Milestones:OnMoney(cur) end
     if gained <= 0 or not settings.money then return end
     if pendingMoney == 0 then
         C_Timer.After(0.3, function()
@@ -803,6 +812,10 @@ local function Start()
     pcall(events.RegisterEvent, events, "HONOR_XP_UPDATE")   -- not in every client
     if OxedHub.ScreenVFX.Moments then OxedHub.ScreenVFX.Moments:Start() end
     if OxedHub.ScreenVFX.Combo then OxedHub.ScreenVFX.Combo:Start() end
+    if OxedHub.ScreenVFX.Milestones then
+        OxedHub.ScreenVFX.Milestones:Start()
+        if lastMoney then OxedHub.ScreenVFX.Milestones:OnMoney(lastMoney) end
+    end
     RefreshSpiders()
 end
 
@@ -810,19 +823,23 @@ local function Stop()
     events:UnregisterAllEvents()
     if OxedHub.ScreenVFX.Moments then OxedHub.ScreenVFX.Moments:Stop() end
     if OxedHub.ScreenVFX.Combo then OxedHub.ScreenVFX.Combo:Stop() end
+    if OxedHub.ScreenVFX.Milestones then OxedHub.ScreenVFX.Milestones:Stop() end
     RefreshSpiders()
 end
 
 -- ── Trying it out ───────────────────────────────────────────────────────────
 
 -- /oxvfx [xp | quest | honor | rep | level | gold | rich | death | loot |
--- mount | spend | achievement | done | craft | boss | key | combo]: a burst
+-- mount | spend | achievement | done | craft | boss | key | combo |
+-- revive | rank | pvp | round | newyear]: a burst
 -- (or the death swarm) now, module on or off. /oxspiders lets the spiders
 -- out until it is typed again.
 local function Test(what)
     what = (what or ""):lower():match("^%s*(%S*)") or ""
     local M = OxedHub.ScreenVFX.Moments
     if M and M:Test(what) then return end
+    local Mile = OxedHub.ScreenVFX.Milestones
+    if Mile and Mile:Test(what) then return end
     if what == "combo" then
         if OxedHub.ScreenVFX.Combo then OxedHub.ScreenVFX.Combo:Test() end
         return
@@ -1095,6 +1112,12 @@ local BUILD = {
         left:AddCheckbox(settings, "achievement", "Golden stars for an achievement")
         left:AddCheckbox(settings, "questDone", "A tick when a quest's last objective is done")
         left:AddCheckbox(settings, "craft", "Sparks for a profession point")
+        left:AddCheckbox(settings, "repRank", "A green burst for a new reputation rank")
+        left:AddCheckbox(settings, "round", "Fireworks for round numbers",
+            "Gold, kills and mounts: 100,000 gold, the 1,000th kill, the 50th mount. Kills are counted from now on.")
+        left:Heading("Holidays")
+        left:AddCheckbox(settings, "newYear", "New Year fireworks",
+            "At midnight on December 31, by your computer's clock.")
 
         right:Heading("Fights")
         right:AddCheckbox(settings, "boss", "A big finish when a boss is beaten",
@@ -1103,6 +1126,9 @@ local BUILD = {
             right:AddCheckbox(settings, "key", "Fireworks for a Mythic+ key in time",
                 "The higher the key, the more of them.")
         end
+        right:AddCheckbox(settings, "pvpKill", "Red shards for killing a player",
+            "More of them for kills in a row. In battlegrounds and arenas an assist counts too.")
+        right:AddCheckbox(settings, "revive", "A pillar of light when you come back to life")
         right:Heading("For all of these")
         LookRows(right, "moments", SPARK_LOOKS, "done")
         right:Heading("Try it")
@@ -1113,7 +1139,10 @@ local BUILD = {
         Buttons(right, { Try("Achievement", "achievement"), Try("Quest", "done"), Try("Profession", "craft") })
         local last = { Try("Boss", "boss") }
         if OxedHub.IsMainline then last[2] = Try("Key", "key") end
+        last[#last + 1] = Try("PvP kill", "pvp")
         Buttons(right, last)
+        Buttons(right, { Try("Back to life", "revive"), Try("New rank", "rank"), Try("Round number", "round") })
+        Buttons(right, { Try("New Year", "newyear") })
         right:AddNote("The game can hide loot messages from addons during a fight or in an instance. Such an item shows nothing.")
     end,
     spiders = function(left, right)
@@ -1216,14 +1245,14 @@ loginFrame:SetScript("OnEvent", function(self)
     OxedHub.ModuleAPI:Register({
         id       = "screenvfx",
         name     = "Oxed Screen VFX",
-        version  = "1.2.0",
+        version  = "1.3.0",
         author   = "Oxed",
         category = "character",
         added    = 20261218,
-        updated  = 20261220,
+        updated  = 20261221,
         keywords = { "xp", "experience", "honor", "reputation", "level", "gold", "coins", "money",
                      "spiders", "halloween", "bubbles", "crystals", "effect", "fun",
-                     "loot", "mount", "achievement", "confetti", "fireworks", "combo", "kills", "boss", "quest", "profession" },
+                     "loot", "mount", "achievement", "confetti", "fireworks", "combo", "kills", "pvp", "new year", "resurrection", "boss", "quest", "profession" },
         desc     = "Crystals for XP, coins for gold flying into your bags, spiders on screen. Just for fun.",
         icon     = "Interface\\Icons\\INV_Misc_Gem_Amethyst_02",
         defaults = DEFAULTS,

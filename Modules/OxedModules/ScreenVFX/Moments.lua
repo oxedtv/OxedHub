@@ -36,6 +36,7 @@ local STAR  = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_1"
 local TICK  = "Interface\\RaidFrame\\ReadyCheck-Ready"
 local SKULL = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_8"
 local COINS = { "Interface\\MoneyFrame\\UI-GoldIcon", "Interface\\MoneyFrame\\UI-SilverIcon" }
+local ART   = "Interface\\AddOns\\OxedHub\\Media\\Textures\\VFX\\"   -- drawn by scripts\gen-vfx-textures.js
 local MAX_BITS = 320   -- never more small pieces on screen than this
 
 local GOLD = { 1, 0.85, 0.3 }
@@ -97,6 +98,13 @@ local function NewBit()
     end
     if b.squash.SetOrigin then b.squash:SetOrigin("CENTER", 0, 0) end
 
+    -- Swinging from side to side, for a feather.
+    b.swing = b.tex:CreateAnimationGroup()
+    b.swing:SetLooping("BOUNCE")
+    b.turn = b.swing:CreateAnimation("Rotation")
+    if b.turn.SetOrigin then b.turn:SetOrigin("CENTER", 0, 0) end
+    b.turn:SetSmoothing("IN_OUT")
+
     local g = frame:CreateAnimationGroup()
     b.group = g
     b.first = g:CreateAnimation("Translation")
@@ -109,13 +117,15 @@ local function NewBit()
     g:SetScript("OnFinished", function()
         frame:Hide()
         b.flutter:Stop()
+        b.swing:Stop()
         bits[#bits + 1] = b
     end)
     return b
 end
 
 -- One piece: from x, y it moves by dx, dy in t1 seconds, then by dx2, dy2 in
--- t2 while it fades. `add` glows, `flutter` turns it over as it goes.
+-- t2 while it fades. `add` glows, `flutter` turns it over as it goes, `angle`
+-- (radians) sets it askew and `swing` (degrees) rocks it.
 local function Bit(o)
     local b = table.remove(bits)
     if not b then
@@ -125,9 +135,10 @@ local function Bit(o)
     end
     local c = o.color
     b.tex:SetTexture(o.texture)
+    b.tex:SetRotation(o.angle or 0)
     b.tex:SetBlendMode(o.add and "ADD" or "BLEND")
     b.tex:SetSize(o.w, o.h or o.w)
-    b.tex:SetVertexColor(c and c[1] or 1, c and c[2] or 1, c and c[3] or 1, 1)
+    b.tex:SetVertexColor(c and c[1] or 1, c and c[2] or 1, c and c[3] or 1, o.alpha or 1)
     b.first:SetOffset(o.dx or 0, o.dy or 0)
     b.first:SetDuration(o.t1)
     b.first:SetSmoothing(o.smooth1 or "OUT")
@@ -143,7 +154,84 @@ local function Bit(o)
         b.squash:SetDuration(0.15 + random() * 0.25)
         b.flutter:Play()
     end
+    if o.swing then
+        b.turn:SetDegrees(o.swing)
+        b.turn:SetDuration(0.7 + random() * 0.4)
+        b.swing:Play()
+    end
     b.group:Play()
+end
+
+-- ── Pictures that stay in place ─────────────────────────────────────────────
+-- One picture from ART (`art`) at x, y: grows from fromX, fromY of its size
+-- to the whole of it, comes in over `fadeIn`, stays `hold`, goes over
+-- `fadeOut`. `spin` turns it by so many degrees meanwhile.
+
+local sprites = {}
+
+local function NewSprite()
+    local p = {}
+    local frame = CreateFrame("Frame", nil, VFX.Layer())
+    frame:SetSize(1, 1)
+    frame:Hide()
+    p.frame = frame
+    p.tex = frame:CreateTexture(nil, "BACKGROUND")
+    p.tex:SetPoint("CENTER")
+
+    -- The picture grows and turns; the frame it is in comes and goes.
+    p.move = p.tex:CreateAnimationGroup()
+    p.grow = p.move:CreateAnimation("Scale")
+    if p.grow.SetOrigin then p.grow:SetOrigin("CENTER", 0, 0) end
+    p.grow:SetSmoothing("OUT")
+    p.turn = p.move:CreateAnimation("Rotation")
+    if p.turn.SetOrigin then p.turn:SetOrigin("CENTER", 0, 0) end
+
+    local g = frame:CreateAnimationGroup()
+    p.group = g
+    p.come = g:CreateAnimation("Alpha")
+    p.come:SetOrder(1)
+    SetFade(p.come, 0, 1)
+    p.go = g:CreateAnimation("Alpha")
+    p.go:SetOrder(2)
+    SetFade(p.go, 1, 0)
+    g:SetScript("OnFinished", function()
+        frame:Hide()
+        p.move:Stop()
+        sprites[#sprites + 1] = p
+    end)
+    return p
+end
+
+local function Sprite(o)
+    local p = table.remove(sprites) or NewSprite()
+    local c = o.color
+    p.tex:SetTexture(ART .. o.art)
+    p.tex:SetRotation(o.angle or 0)
+    p.tex:SetBlendMode(o.solid and "BLEND" or "ADD")
+    p.tex:SetSize(o.w, o.h or o.w)
+    p.tex:SetVertexColor(c[1], c[2], c[3], o.alpha or 1)
+
+    -- A touch longer than the fade, so it never snaps back in sight.
+    local life = (o.fadeIn or 0.15) + (o.hold or 0) + (o.fadeOut or 0.5) + 0.1
+    local fx, fy = o.fromX or 1, o.fromY or o.fromX or 1
+    if p.grow.SetScaleFrom then
+        p.grow:SetScaleFrom(fx, fy)
+        p.grow:SetScaleTo(1, 1)
+    else
+        p.grow:SetScale(1, 1)
+    end
+    p.grow:SetDuration(life)
+    p.turn:SetDegrees(o.spin or 0)
+    p.turn:SetDuration(life)
+    p.come:SetDuration(o.fadeIn or 0.15)
+    p.go:SetStartDelay(o.hold or 0)
+    p.go:SetDuration(o.fadeOut or 0.5)
+
+    p.frame:ClearAllPoints()
+    p.frame:SetPoint("CENTER", VFX.Layer(), "BOTTOMLEFT", o.x, o.y)
+    p.frame:Show()
+    p.move:Play()
+    p.group:Play()
 end
 
 -- What the sparks can be instead: the game's raid marks, in their own colours.
@@ -218,8 +306,17 @@ local function Fireworks(shots, sparks)
         C_Timer.After((i - 1) * 0.28 + random() * 0.1, function()
             local x, y = W * (0.22 + random() * 0.56), H * (0.58 + random() * 0.27)
             local color = PARTY[random(#PARTY)]
-            Flash(x, y, 130, color)
-            Ring(x, y, sparks, 110 + random() * 60, color)
+            -- The rocket climbs, then bursts where it stops.
+            local climb, lean = H * (0.25 + random() * 0.1), (random() - 0.5) * 50
+            Bit({
+                texture = GLINT, add = true, color = GOLD, w = 9, h = 44,
+                x = x - lean, y = y - climb, dx = lean, dy = climb, t1 = 0.45, t2 = 0.08,
+            })
+            C_Timer.After(0.42, function()
+                Flash(x, y, 130, color)
+                Sprite({ art = "glow", color = color, w = 260, x = x, y = y, alpha = 0.6, fromX = 0.4, fadeIn = 0.05, fadeOut = 0.6 })
+                Ring(x, y, sparks, 110 + random() * 60, color)
+            end)
         end)
     end
 end
@@ -303,8 +400,10 @@ local function Icon(texture, color, size, x, y, tx, ty, hold)
     end
 end
 
--- For Combo.lua.
-Moments.Flash, Moments.Ring = Flash, Ring
+-- For Combo.lua and Milestones.lua.
+Moments.Flash, Moments.Ring, Moments.Bit, Moments.Fireworks = Flash, Ring, Bit, Fireworks
+Moments.Sprite, Moments.ART = Sprite, ART
+Moments.Scaled, Moments.SetGrow, Moments.SetFade = Scaled, SetGrow, SetFade
 
 -- ── The moments ─────────────────────────────────────────────────────────────
 

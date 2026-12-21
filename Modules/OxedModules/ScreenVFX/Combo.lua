@@ -125,9 +125,16 @@ function Combo:Reset()
     end
 end
 
-local function Count()
+local function On()
+    local s = VFX.GetSettings()
+    return s and s.combo
+end
+
+-- The tally runs even with the combo switched off: Milestones.lua counts by it.
+local function Count(testing)
     local count = max(byXP, byEvent)
     if count <= shown then return end   -- the other way already told of this kill
+    if not testing and VFX.Milestones then VFX.Milestones:OnKills(count - shown) end
     shown = count
 
     local time = Window()
@@ -136,7 +143,7 @@ local function Count()
     C_Timer.After(time, function()
         if mine == serial then Combo:Reset() end
     end)
-    if count < 2 then return end
+    if count < 2 or not (On() or testing) then return end
 
     BuildBox()
     local x, y = Place()
@@ -157,21 +164,15 @@ local function Count()
     end
 end
 
-local function On()
-    local s = VFX.GetSettings()
-    return s and s.combo
-end
-
 -- A kill's experience arrived (from ScreenVFX.lua).
 function Combo:OnKillXP()
-    if not On() then return end
     byXP = byXP + 1
     Count()
 end
 
 -- How much bigger the crystals are: 1, and up to half as big again at x20.
 function Combo:Boost()
-    if shown < 2 then return 1 end
+    if shown < 2 or not On() then return 1 end
     return 1 + min(shown, 20) * 0.025
 end
 
@@ -198,7 +199,7 @@ events:SetScript("OnEvent", function(_, event, attacker)
     local s = VFX.GetSettings()
     if not (s and s.enabled) then return end
     if event == "PARTY_KILL" then
-        if not On() or not OwnKill(attacker) then return end
+        if not OwnKill(attacker) then return end
         byEvent = byEvent + 1
         Count()
     else   -- died, or a loading screen
@@ -223,7 +224,7 @@ function Combo:Test()
     for i = 1, 12 do
         C_Timer.After((i - 1) * 0.4, function()
             byXP = byXP + 1
-            Count()
+            Count(true)
             VFX.GainBurst("xp", nil, 0.02)
         end)
     end

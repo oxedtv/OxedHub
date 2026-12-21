@@ -70,6 +70,13 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.5.10",
+        lines = {
+            { "NEW", "Oxed Screen VFX, new moments: a pillar of light when you come back to life, a green burst for a new reputation rank or renown level, red shards for killing a player, and fireworks for round numbers of gold, kills and mounts. Each has its own switch on the Moments tab.", "both" },
+            { "NEW", "Oxed Screen VFX: New Year fireworks at midnight on December 31, by your computer's clock.", "both" },
+        },
+    },
+    {
         version = "2.5.9",
         lines = {
             { "NEW", "Oxed Screen VFX: combo. Kills in a row count up beside you, x2, x3 and on, the experience crystals grow with them, and round numbers go off with a flash. Set the time and the side on the Combo tab, or turn it off there.", "both" },
