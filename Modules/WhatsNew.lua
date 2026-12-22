@@ -70,6 +70,16 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.5.11",
+        lines = {
+            { "NEW", "Modules page: the cards are sorted into sections such as Combat, Bosses, Bags and Interface, with new and updated modules first. Click a heading to fold a section away, or fold them all at once; your choice is remembered.", "both" },
+            { "NEW", "Modules page: a new list beside the sort shows only the modules that are switched on, switched off, or new and updated.", "both" },
+            { "FIXED", "Auto Confirm no longer stops you putting a new enchant over an old one, on a ring for example. The game does not let addons accept that popup, so it now waits for your click.", "both" },
+            { "CHANGED", "Oxed Screen VFX: richer milestones. Wings unfold when you come back to life, a golden wreath closes round a new rank, and killing a player cracks the air, with a third stroke and red screen edges for kills in a row. Round amounts of gold throw up a fountain of coins.", "both" },
+            { "CHANGED", "Oxed Screen VFX: new fireworks everywhere, with double balls, willows, rings, crackle and now and then a heart. On New Year's Eve the last five seconds are counted and the year is written in sparks.", "both" },
+        },
+    },
+    {
         version = "2.5.10",
         lines = {
             { "NEW", "Oxed Screen VFX, new moments: a pillar of light when you come back to life, a green burst for a new reputation rank or renown level, red shards for killing a player, and fireworks for round numbers of gold, kills and mounts. Each has its own switch on the Moments tab.", "both" },

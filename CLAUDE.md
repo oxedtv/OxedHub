@@ -330,7 +330,9 @@ Role checks are different: `CompleteLFGRoleCheck(true)` is allowed and works.
 Auto Confirm (`AutoDelete.lua`) presses Accept on game popups. A popup whose
 Accept calls a protected function is blocked when an addon presses it: the
 "use this item and it binds" popup (`USE_BIND`) runs `ConfirmBindOnUse` and
-raised ADDON_ACTION_FORBIDDEN every time. Keep such popups out of `RULES`.
+raised ADDON_ACTION_FORBIDDEN every time. Replacing an enchant
+(`REPLACE_ENCHANT`, `TRADE_REPLACE_ENCHANT`) is protected too: the press closed
+the popup and the enchant was never applied. Keep such popups out of `RULES`.
 
 ### IsItemInRange is protected in combat
 

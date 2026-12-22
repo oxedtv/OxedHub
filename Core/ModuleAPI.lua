@@ -1719,6 +1719,209 @@ function ModuleAPI:SetSort(key)
     self:RefreshModulesTab()
 end
 
+-- ── Showing only some: on, off, new ─────────────────────────────────────────
+-- Beside the sort, and on top of the tabs and the search. Kept for the session
+-- only: a page that opens days later showing three cards out of ninety, for a
+-- choice long forgotten, looks broken.
+
+ModuleAPI.STATES = {
+    { key = "all", label = "All modules" },
+    { key = "on",  label = "Switched on" },
+    { key = "off", label = "Switched off" },
+    { key = "new", label = "New and updated" },
+}
+OxedHub:RegisterLocalizedTable(ModuleAPI.STATES, "label")
+
+ModuleAPI.stateFilter = "all"
+
+function ModuleAPI:GetStateLabel()
+    for _, entry in ipairs(self.STATES) do
+        if entry.key == self.stateFilter then return entry.label end
+    end
+    return self.STATES[1].label
+end
+
+function ModuleAPI:SetStateFilter(key)
+    self.stateFilter = key
+    self:RefreshModulesTab()
+end
+
+local function InState(mod, state)
+    if state == "all" then return true end
+    if state == "new" then return ModuleAPI:FreshState(mod) ~= nil end
+    -- The same test the card's Active / Disabled line uses.
+    local active
+    if mod._registered then active = ModuleAPI:IsModuleEnabled(mod.id) else active = mod.isLoaded end
+    return (active and true or false) == (state == "on")
+end
+
+-- ── Sections ────────────────────────────────────────────────────────────────
+-- Headings between the cards; a click folds one away. The two biggest
+-- categories are two sections each. A module lands in the section named after
+-- its category unless SECTION_OF says otherwise, so a new one always shows.
+
+ModuleAPI.SECTIONS = {
+    { key = "fresh",     label = "New and updated" },
+    { key = "favorites", label = "Favorites" },
+    { key = "combat",    label = "Combat" },
+    { key = "bosses",    label = "Bosses & enemy casts" },
+    { key = "groups",    label = "Dungeons & groups" },
+    { key = "quests",    label = "Quests & Travel" },
+    { key = "items",     label = "Bags & Mail" },
+    { key = "character", label = "Character" },
+    { key = "interface", label = "Interface" },
+    { key = "chat",      label = "Chat" },
+}
+OxedHub:RegisterLocalizedTable(ModuleAPI.SECTIONS, "label")
+
+local SECTION_OF = {
+    bosstimers = "bosses", bossalerts = "bosses", bosstrack = "bosses",
+    bosshealth = "bosses", trashtimers = "bosses", enemycasts = "bosses",
+    partyinterrupts = "bosses",
+
+    addonmanager = "interface", breaktime = "interface", camera = "interface",
+    cursor = "interface", framemover = "interface", keepwindowsopen = "interface",
+    minimapbuttons = "interface", mouseoverinfo = "interface",
+    playerframe = "interface", screenvfx = "interface", soundmuter = "interface",
+    unitframes = "interface",
+}
+
+-- "Newest first" and "Switched on first" order the whole page, so cutting it
+-- into sections would hide the very order that was asked for.
+local SECTIONED_SORT = { favorites = true, name = true, nameDesc = true }
+
+local function SectionOf(mod, sortKey)
+    if ModuleAPI:FreshState(mod) then return "fresh" end
+    if sortKey == "favorites" and ModuleAPI:IsFavorite(mod) then return "favorites" end
+    return SECTION_OF[tostring(mod.id):lower()] or mod.category
+end
+
+local function CollapsedTable()
+    OxedHubDB.globalSettings = OxedHubDB.globalSettings or {}
+    local global = OxedHubDB.globalSettings
+    if type(global.modulesCollapsed) ~= "table" then global.modulesCollapsed = {} end
+    return global.modulesCollapsed
+end
+
+local SECTION_HEIGHT = 34
+
+local function SectionHeader(tab, index)
+    tab.sectionHeaders = tab.sectionHeaders or {}
+    local header = tab.sectionHeaders[index]
+    if header then return header end
+
+    header = CreateFrame("Button", nil, tab.scrollChild)
+    header:SetSize(962, 26)
+    header.arrow = header:CreateTexture(nil, "ARTWORK")
+    header.arrow:SetSize(16, 16)
+    header.arrow:SetPoint("LEFT", header, "LEFT", 2, 0)
+    header.text = header:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    header.text:SetPoint("LEFT", header, "LEFT", 24, 0)
+    header.line = header:CreateTexture(nil, "ARTWORK")
+    header.line:SetColorTexture(1, 0.82, 0, 0.35)
+    header.line:SetHeight(1)
+    header.line:SetPoint("BOTTOMLEFT")
+    header.line:SetPoint("BOTTOMRIGHT")
+    local glow = header:CreateTexture(nil, "HIGHLIGHT")
+    glow:SetAllPoints()
+    glow:SetColorTexture(1, 0.82, 0, 0.08)
+    header:SetScript("OnClick", function(self)
+        local collapsed = CollapsedTable()
+        collapsed[self.key] = not collapsed[self.key] or nil
+        ModuleAPI:RefreshModulesTab()
+    end)
+
+    -- On the first heading only: every section at once.
+    if index == 1 then
+        local all = CreateFrame("Button", nil, header)
+        all:SetSize(180, 22)
+        all:SetPoint("RIGHT", header, "RIGHT", 0, 0)
+        all.label = all:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        all.label:SetPoint("RIGHT", all, "RIGHT", -4, 0)
+        all.label:SetTextColor(0.55, 0.78, 1, 1)
+        all:SetScript("OnEnter", function(self) self.label:SetTextColor(1, 1, 1, 1) end)
+        all:SetScript("OnLeave", function(self) self.label:SetTextColor(0.55, 0.78, 1, 1) end)
+        all:SetScript("OnClick", function(self)
+            local collapsed = CollapsedTable()
+            for _, key in ipairs(self.keys) do collapsed[key] = self.fold or nil end
+            ModuleAPI:RefreshModulesTab()
+        end)
+        header.all = all
+    end
+
+    tab.sectionHeaders[index] = header
+    return header
+end
+
+-- Places the headings and works out where each card goes. Takes the sorted
+-- modules, returns the ones to draw (folded sections left out), a matching list
+-- of { x, y }, and the y below the last row.
+--   sectioned  headings wanted at all; with one section there is still none
+--   allOpen    searching or filtering: nothing found may hide in a folded one
+local function LayoutSections(tab, sorted, sortKey, sectioned, allOpen, grid)
+    for _, header in ipairs(tab.sectionHeaders or {}) do header:Hide() end
+
+    local groups, keys = {}, {}
+    if sectioned then
+        local bySection = {}
+        for _, mod in ipairs(sorted) do
+            local key = SectionOf(mod, sortKey)
+            bySection[key] = bySection[key] or {}
+            table.insert(bySection[key], mod)
+        end
+        for _, section in ipairs(ModuleAPI.SECTIONS) do
+            local mods = bySection[section.key]
+            if mods then
+                groups[#groups + 1] = { key = section.key, label = section.label, mods = mods }
+                keys[#keys + 1] = section.key
+            end
+        end
+    end
+    local headed = #groups > 1
+    if not headed then groups = { { mods = sorted } } end
+
+    local collapsed = CollapsedTable()
+    local anyOpen = false
+    local shown, places = {}, {}
+    local y = grid.startY
+    for index, group in ipairs(groups) do
+        local folded = headed and not allOpen and collapsed[group.key] or false
+        if not folded then anyOpen = true end
+        if headed then
+            local header = SectionHeader(tab, index)
+            header.key = group.key
+            header.text:SetText(("%s |cff999999(%d)|r"):format(group.label, #group.mods))
+            header.arrow:SetTexture(folded and "Interface\\Buttons\\UI-PlusButton-Up"
+                or "Interface\\Buttons\\UI-MinusButton-Up")
+            header.arrow:SetShown(not allOpen)
+            header:EnableMouse(not allOpen)
+            header:ClearAllPoints()
+            header:SetPoint("TOPLEFT", tab.scrollChild, "TOPLEFT", grid.startX, y)
+            header:Show()
+            -- Room for the tags that stick out above the cards' top edge.
+            y = y - SECTION_HEIGHT - (folded and 0 or 6)
+        end
+        if not folded then
+            for i, mod in ipairs(group.mods) do
+                local col = (i - 1) % grid.columns
+                local row = math.floor((i - 1) / grid.columns)
+                shown[#shown + 1] = mod
+                places[#places + 1] = { x = grid.startX + col * grid.stepX, y = y - row * grid.stepY }
+            end
+            y = y - math.ceil(#group.mods / grid.columns) * grid.stepY
+        end
+    end
+
+    if headed then
+        local all = tab.sectionHeaders[1].all
+        all.keys = keys
+        all.fold = anyOpen
+        all.label:SetText(anyOpen and L["Collapse all"] or L["Expand all"])
+        all:SetShown(not allOpen)
+    end
+    return shown, places, y
+end
+
 -- ── Search ──────────────────────────────────────────────────────────────────
 -- The box at the top of the window filters the cards while the Modules page is
 -- open. A card matches when every word typed appears somewhere in its name,
@@ -1862,12 +2065,24 @@ function ModuleAPI:RefreshModulesTab()
         end
     end
 
+    -- Then to the chosen state. A search that finds something only outside it
+    -- looks past it: "no module matches" about a module that exists is worse.
+    local state = self.stateFilter
+    if state ~= "all" then
+        local inState = {}
+        for id, mod in pairs(shownModules) do
+            if InState(mod, state) then inState[id] = mod end
+        end
+        if next(inState) or not words then shownModules = inState end
+    end
+    local narrowed = (words or state ~= "all") and true or false
+
     local selected = self:GetSelectedCategory()
 
-    -- While searching, a tab with no matches is looked past for the moment
+    -- While searching or filtering, a tab with no matches is looked past for the moment
     -- rather than switched away from for good: typing must not quietly change
     -- which tab the page opens on next time.
-    if words and selected ~= "all" then
+    if narrowed and selected ~= "all" then
         local any = false
         for _, mod in pairs(shownModules) do
             if mod.category == selected or (selected == "favorites" and self:IsFavorite(mod)) then
@@ -1880,7 +2095,7 @@ function ModuleAPI:RefreshModulesTab()
 
     self:RebuildCategoryTabs(tab, shownModules, selected)
     -- The tab builder may have fallen back to All when the saved one is empty.
-    if not words then selected = self:GetSelectedCategory() end
+    if not narrowed then selected = self:GetSelectedCategory() end
 
     -- Said out loud when nothing matches, instead of an empty page.
     if not tab.noMatches then
@@ -1888,9 +2103,11 @@ function ModuleAPI:RefreshModulesTab()
         tab.noMatches:SetPoint("TOP", scrollChild, "TOP", 0, -40)
         tab.noMatches:SetWidth(700)
     end
-    local noneFound = words and next(shownModules) == nil
+    local noneFound = narrowed and next(shownModules) == nil
     if noneFound then
-        tab.noMatches:SetText((L["No module matches \"%s\"."]):format(self.searchQuery or ""))
+        tab.noMatches:SetText(words
+            and (L["No module matches \"%s\"."]):format(self.searchQuery or "")
+            or L["No modules here. Choose \"All modules\" above to see the rest."])
     end
     tab.noMatches:SetShown(noneFound and true or false)
 
@@ -1946,7 +2163,14 @@ function ModuleAPI:RefreshModulesTab()
         return (a.name or "") < (b.name or "")
     end)
     
-    for i, mod in ipairs(sortedModules) do
+    -- The favourites tab is short and hand-picked: no headings there.
+    local shown, places, bottomY = LayoutSections(tab, sortedModules, sortKey,
+        selected ~= "favorites" and SECTIONED_SORT[sortKey], narrowed, {
+            startX = startX, startY = startY, columns = columns,
+            stepX = cardWidth + paddingX, stepY = cardHeight + paddingY,
+        })
+
+    for i, mod in ipairs(shown) do
         local card = tab.cards[cardIndex]
         if not card then
             card = CreateFrame("Frame", nil, scrollChild, "BackdropTemplate")
@@ -2312,17 +2536,10 @@ function ModuleAPI:RefreshModulesTab()
             card.iconBtn.glow2:SetAlpha(0)
         end
         
-        -- Calculate grid position
-        local col = (i - 1) % columns
-        local row = math.floor((i - 1) / columns)
-        
-        local x = startX + (col * (cardWidth + paddingX))
-        local y = startY - (row * (cardHeight + paddingY))
-        
         -- Cards are reused, so a card that sat elsewhere last time must lose
         -- its old anchor or it stretches between the two positions.
         card:ClearAllPoints()
-        card:SetPoint("TOPLEFT", scrollChild, "TOPLEFT", x, y)
+        card:SetPoint("TOPLEFT", scrollChild, "TOPLEFT", places[i].x, places[i].y)
         card:Show()
 
         cardIndex = cardIndex + 1
@@ -2331,8 +2548,7 @@ function ModuleAPI:RefreshModulesTab()
     -- Tall enough to scroll to the last row once a category has more modules
     -- than fit on the page.
     local scroll = tab.scrollFrame
-    local rows = math.ceil(#sortedModules / columns)
-    local needed = -startY + rows * (cardHeight + paddingY) + 16
+    local needed = -bottomY + 16
     scrollChild:SetHeight(math.max(scroll and scroll:GetHeight() or 480, needed))
 
     -- A category with fewer modules than the last one is shorter, and a page

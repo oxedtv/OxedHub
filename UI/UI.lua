@@ -940,6 +940,32 @@ function UI:CreateSearchBar()
         end
     end
 
+    -- Left of the sort: which modules are listed at all (on, off, new).
+    local okState, stateDropdown = pcall(CreateFrame, "DropdownButton", nil, searchContainer, "WowStyle1DropdownTemplate")
+    if okSort and sortDropdown and okState and stateDropdown then
+        stateDropdown:SetSize(170, 22)
+        stateDropdown:SetPoint("RIGHT", sortDropdown, "LEFT", -6, 0)
+        stateDropdown:Hide()
+        self.stateDropdown = stateDropdown
+
+        stateDropdown.Rebuild = function()
+            local API = OxedHub.ModuleAPI
+            if not API or not API.STATES then return end
+            stateDropdown:OverrideText(API:GetStateLabel())
+            stateDropdown:SetupMenu(function(_, rootDescription)
+                for _, entry in ipairs(API.STATES) do
+                    rootDescription:CreateRadio(entry.label,
+                        function() return API.stateFilter == entry.key end,
+                        function()
+                            API:SetStateFilter(entry.key)
+                            stateDropdown:OverrideText(entry.label)
+                        end,
+                        entry.key)
+                end
+            end)
+        end
+    end
+
     ApplySearchFrameStyle(searchBox)
     UpdateSearchPlaceholderVisibility(searchBox)
 end
@@ -1615,12 +1641,12 @@ function UI:CreateDashboardTab()
     end)
 
     -- ───────────────────────────────────────────────────────────────
-    -- CARD 1: RELEASE NOTES (RELEASE 2.5.10)
+    -- CARD 1: RELEASE NOTES (RELEASE 2.5.11)
     -- ───────────────────────────────────────────────────────────────
     local relTitle = card1:CreateFontString(nil, "OVERLAY", "QuestFont_Shadow_Huge")
     relTitle:SetPoint("TOP", card1, "TOP", 0, -12)
     relTitle:SetTextColor(1, 0.82, 0, 1)
-    relTitle:SetText(L["RELEASE_TITLE"] or "Release 2.5.10")
+    relTitle:SetText(L["RELEASE_TITLE"] or "Release 2.5.11")
     local rName, rHeight, rFlags = relTitle:GetFont()
     if rName then relTitle:SetFont(OxedHub:GetFont(rName), rHeight * 1.1, rFlags) end
 
@@ -1702,9 +1728,9 @@ function UI:CreateDashboardTab()
     -- describing features that shipped many versions ago -- so an update
     -- looked like nothing had changed. Keep it to what is actually new.
     local relLines = {
-        L["•  Back to life, new ranks, round numbers, New Year."],
-        L["•  Kill combos, and a look of its own for every effect."],
-        L["•  Let it snow! Snow over the screen for Winter Veil."],
+        L["•  Modules page: sections, and a filter for on, off, new."],
+        L["•  Screen VFX: wings, a golden wreath, new fireworks."],
+        L["•  Fixed: Auto Confirm got in the way of new enchants."],
         L["•  Sounds and animations live in their own two packs."],
         L["•  Grab either pack from CurseForge:"],
     }
@@ -6915,6 +6941,7 @@ function UI:ShowTab(tabName)
         searchBox:SetText("")
         searchBox:ClearFocus()
         if self.sortDropdown then self.sortDropdown:Hide() end
+        if self.stateDropdown then self.stateDropdown:Hide() end
         if tabName == "Settings" or tabName == "About" or tabName == "Toys" or tabName == "ActionHub" or tabName == "Experimental" or tabName == "OxedRing" or tabName == "Dashboard" then
             searchBox:GetParent():Hide()
         elseif tabName == "Modules" then
@@ -6930,6 +6957,10 @@ function UI:ShowTab(tabName)
             if self.sortDropdown then
                 self.sortDropdown.Rebuild()
                 self.sortDropdown:Show()
+            end
+            if self.stateDropdown then
+                self.stateDropdown.Rebuild()
+                self.stateDropdown:Show()
             end
         elseif tabName == "Reactions" then
             local subTab = (contentArea.Reactions and contentArea.Reactions.currentSubTab) or "Sounds"

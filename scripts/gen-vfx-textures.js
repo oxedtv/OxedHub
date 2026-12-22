@@ -101,6 +101,92 @@ T.chevron = draw(128, 128, (u, v) => {
 T.band = draw(256, 64, (u, v) => [1, smooth(1, 0.25, Math.abs(u)) * smooth(1, 0.35, Math.abs(v))]);
 T.line = draw(256, 16, (u, v) => [1, smooth(1, 0, Math.abs(u)) * gauss(v, 0.28)]);
 
+// A spark in flight, head up: a bright point with a thin tail. Thin and inside
+// the circle, so it can be turned any way.
+T.streak = draw(64, 64, (u, v) => {
+  const p = (v + 0.95) / 1.7, w = 0.02 + 0.06 * clamp(p);
+  const tail = p > 0 && p < 1 ? gauss(u, w) * Math.pow(p, 0.9) : 0;
+  return [1, tail + Math.pow(clamp(1 - Math.hypot(u, v - 0.7) / 0.2), 1.2)];
+});
+// A point of light: a solid heart in a soft halo, with a faint cross.
+T.spark = draw(64, 64, (u, v) => {
+  const d = Math.hypot(u, v), end = smooth(1, 0.6, d);
+  return [1, (smooth(0.3, 0.16, d) + Math.pow(clamp(1 - d), 2.4) * 0.7 + (gauss(u, 0.035) + gauss(v, 0.035)) * Math.pow(clamp(1 - d), 1.5) * 0.6) * end];
+});
+// A puff of smoke.
+const noise2 = (x, y) => {
+  const i = Math.floor(x), j = Math.floor(y), f = x - i, g = y - j, a = f * f * (3 - 2 * f), b = g * g * (3 - 2 * g), h = (m, n) => hash(m + n * 57.3 + 11);
+  return (h(i, j) * (1 - a) + h(i + 1, j) * a) * (1 - b) + (h(i, j + 1) * (1 - a) + h(i + 1, j + 1) * a) * b;
+};
+const cloud = (x, y) => noise2(x, y) * 0.55 + noise2(x * 2.1 + 9, y * 2.1) * 0.28 + noise2(x * 4.3, y * 4.3 + 5) * 0.17;
+T.smoke = draw(128, 128, (u, v) => {
+  const d = Math.hypot(u, v), n = cloud(u * 2.6 + 20, v * 2.6 + 30);
+  return [0.75 + n * 0.4, smooth(1, 0.15, d + (n - 0.5) * 0.9) * (0.35 + n * 0.75) * smooth(1, 0.8, d)];
+});
+// The edges of the whole screen, clear in the middle.
+T.edge = draw(128, 128, (u, v) => [1, Math.pow(smooth(0.5, 1.3, Math.hypot(u, v)), 1.3)]);
+// Glass struck in the middle: jagged cracks, and pieces of rings between them.
+T.crack = draw(256, 256, (u, v) => {
+  const d = Math.hypot(u, v), t = Math.atan2(v, u), K = 13;
+  let a = 0;
+  for (let k = 0; k < K; k++) {
+    const len = 0.5 + 0.45 * hash(k + 3), z = d * 6 + k * 31, i = Math.floor(z);
+    const bend = (hash(i) + (hash(i + 1) - hash(i)) * (z - i) - 0.5) * 0.3;   // straight pieces, sharp turns
+    const at = (k + hash(k + 90) * 0.7) * 2 * Math.PI / K + bend;
+    const q = Math.abs(((t - at) % (2 * Math.PI) + 3 * Math.PI) % (2 * Math.PI) - Math.PI) * d;
+    if (d < len) a = Math.max(a, smooth(0.017 * (1 - d / len) + 0.004, 0, q) + gauss(q, 0.03) * 0.22 * (1 - d / len));
+  }
+  for (const [r, seed] of [[0.24, 5], [0.45, 17], [0.66, 41]]) {
+    const cell = Math.floor((t + Math.PI) / (2 * Math.PI) * K);
+    if (hash(cell + seed) > 0.45) a = Math.max(a, smooth(0.011, 0, Math.abs(d * Math.cos(((t + Math.PI) / (2 * Math.PI) * K - cell - 0.5) * 0.48) - r - (hash(cell + seed * 2) - 0.5) * 0.12)) * 0.8);
+  }
+  return [1, a + Math.pow(clamp(1 - d * 5), 1.5)];
+});
+// One long rounded plume from its root; [shade, alpha] or null outside it.
+const plume = (x, y, rx, ry, dir, len, wide) => {
+  const c = Math.cos(dir), s = Math.sin(dir), l = ((x - rx) * c + (y - ry) * s) / len, o = (y - ry) * c - (x - rx) * s;
+  if (l <= 0 || l >= 1) return null;
+  const w = wide * Math.pow(Math.sin(Math.PI * Math.pow(l, 1.25) * 0.86 + 0.25), 0.55) * smooth(1, 0.9, l), k = Math.abs(o) / w;
+  if (!(k < 1)) return null;
+  const quill = smooth(0.1, 0.03, k) * (1 - l);
+  return [0.98 - 0.42 * Math.pow(k, 3) - 0.16 * (o < 0 ? k : 0) - 0.12 * (1 - l) + 0.05 * Math.sin((l * len - Math.abs(o) * 0.8) * 130) + quill * 0.12, smooth(1, 0.9, k)];
+};
+// A pair of spread wings with room for a body between them.
+const PLUMES = [];
+{
+  const bone = t => [0.24 + 1.12 * t, -0.12 + 0.78 * Math.sin(Math.PI * (0.06 + t * 0.55))];
+  for (const [n, from, len, wide, a0, a1] of [[17, 0, 1, 0.075, -1.75, 0.12], [15, 0, 0.56, 0.066, -1.7, -0.1], [13, 0, 0.3, 0.06, -1.6, -0.2]])
+    for (let i = 0; i < n; i++) {
+      const t = i / (n - 1), b = bone(t);
+      PLUMES.push([b[0], b[1], a0 + (a1 - a0) * Math.pow(t, 1.5), len * (0.55 + 0.4 * Math.sin(Math.PI * (0.12 + t * 0.62)) - (t > 0.8 ? (t - 0.8) * 0.9 : 0)), wide]);
+    }
+}
+T.wings = draw(512, 256, (u, v) => {
+  const x = Math.abs(u) * 2, y = v;
+  for (let i = PLUMES.length - 1; i >= 0; i--) {
+    const p = PLUMES[i], r = plume(x, y, ...p);
+    if (r) return [r[0], r[1]];
+  }
+  return [1, 0];
+});
+// A wreath of laurel, open at the top.
+const LEAVES = [];
+for (let i = 0; i < 11; i++) {
+  const t = -Math.PI / 2 + 0.16 + i * 0.232, x = Math.cos(t) * 0.7, y = Math.sin(t) * 0.7, size = 0.33 - i * 0.012;
+  LEAVES.push([x, y, t + Math.PI / 2 - 0.62, size], [x, y, t + Math.PI / 2 + 0.55, size * 0.92]);
+}
+T.laurel = draw(256, 256, (u, v) => {
+  const x = Math.abs(u), y = v;
+  for (let i = LEAVES.length - 1; i >= 0; i--) {
+    const [rx, ry, dir, len] = LEAVES[i], c = Math.cos(dir), s = Math.sin(dir), l = ((x - rx) * c + (y - ry) * s) / len, o = (y - ry) * c - (x - rx) * s;
+    if (l <= 0 || l >= 1) continue;
+    const w = len * 0.25 * Math.sin(Math.PI * Math.pow(l, 0.8)), k = Math.abs(o) / w;
+    if (k < 1) return [(o > 0 ? 1 : 0.66) - 0.2 * k * k - (k < 0.1 ? 0.22 : 0), smooth(1, 0.88, k)];
+  }
+  const t = Math.atan2(y, x), d = Math.hypot(x, y);
+  return [0.6, t < 1.0 ? smooth(0.018, 0.008, Math.abs(d - 0.7)) : 0];
+});
+
 fs.mkdirSync(OUT, { recursive: true });
 for (const k in T) tga(k, T[k]);
 console.log(Object.keys(T).length, 'textures in', OUT);
@@ -118,19 +204,26 @@ if (process.argv[2]) {
     }
   };
   const L = [1, .93, .65], G = [1, .85, .3], N = [.35, 1, .45], D = [1, .15, .12], r = (i, a, b) => a + (b - a) * hash(i);
+  const pi = Math.PI, W1 = [1, 1, 1];
   // back to life
-  put('rays', 190, 400, 460, 460, G, .3); put('beam', 190, 300, 330, 600, G, .55); put('beam', 190, 290, 150, 620, L, .8);
+  put('rays', 190, 400, 460, 460, G, .3); put('beam', 190, 300, 330, 600, G, .55); put('beam', 190, 290, 150, 620, L, .6);
   put('wave', 190, 560, 330, 90, G, .8); put('wave', 190, 560, 210, 56, L, .6); put('glow', 190, 550, 300, 110, L, .7);
-  for (let i = 0; i < 13; i++) put('feather', 190 + r(i, -170, 170), r(i + 50, 150, 540), r(i + 9, 32, 54), 0 || r(i + 9, 32, 54), [1, .98, .92], .95, false, r(i + 70, -1.5, 1.5));
+  put('wings', 190, 420, 370, 185, [1, .97, .9], .95, false); put('wings', 190, 420, 370, 185, G, .15); put('wave', 190, 330, 84, 24, G, 1);
+  for (let i = 0; i < 8; i++) put('feather', 190 + r(i, -170, 170), r(i + 50, 150, 540), r(i + 9, 28, 44), r(i + 9, 28, 44), [1, .98, .92], .95, false, r(i + 70, -1.5, 1.5));
   // new rank
-  put('rays', 560, 300, 480, 480, N, .55); put('wave', 560, 300, 360, 360, N, .7); put('glow', 560, 300, 260, 260, N, .5);
-  [0, 1, 2].forEach(i => put('chevron', 560, 360 - i * 52, 130 - i * 14, 130 - i * 14, i == 2 ? G : N, 1 - (2 - i) * .2, false));
+  const burst = (x, y, n, d, size, col) => { for (let i = 0; i < n; i++) { const t = (i + hash(i) * .5) * 2 * pi / n, q = d * (.7 + .3 * hash(i + 4)); put('streak', x + Math.cos(t) * q, y - Math.sin(t) * q, size, size, col, 1, true, t - pi / 2); } };
+  put('rays', 560, 300, 480, 480, N, .55); put('rays', 560, 300, 400, 400, G, .35, true, .4); put('glow', 560, 300, 330, 330, N, .4);
+  burst(560, 300, 22, 215, 60, N); put('laurel', 560, 300, 290, 290, G, 1, false);
+  [0, 1, 2].forEach(i => put('chevron', 560, 350 - i * 44, 120 - i * 12, 120 - i * 12, i == 2 ? G : N, 1, false));
   // player kill
-  put('glow', 930, 300, 380, 380, D, .7); put('slash', 930, 300, 340, 340, [1, .5, .4], 1); put('slash', 930, 300, 340, 340, [1, .5, .4], 1, true, Math.PI / 2);
+  put('smoke', 930, 300, 380, 380, [.45, .03, .03], .7, false); put('glow', 930, 300, 340, 340, D, .6); put('crack', 930, 300, 400, 400, [1, .6, .55], .9);
+  for (const t of [0, pi / 2]) { put('slash', 930, 300, 380, 380, D, 1, true, t); put('slash', 930, 300, 340, 340, [1, .8, .7], 1, true, t); }
+  burst(930, 300, 18, 180, 56, [1, .35, .2]);
   for (let i = 0; i < 18; i++) { const t = i * .35, d = r(i, 90, 190); put('shard', 930 + Math.cos(t) * d, 300 + Math.sin(t) * d, r(i + 5, 18, 38), r(i + 5, 18, 38), [1, .22, .18], 1, false, r(i + 3, 0, 6)); }
-  // round number
-  put('rays', 1280, 260, 440, 440, G, .6); put('wave', 1280, 260, 330, 330, G, .5); put('band', 1280, 260, 430, 100, [0, 0, 0], .75, false);
-  put('line', 1280, 215, 400, 8, G, 1); put('line', 1280, 305, 400, 8, G, 1);
+  // New Year
+  const DOTS = { 2: ['01110', '10001', '00001', '00110', '01000', '10000', '11111'], 0: ['01110', '10001', '10011', '10101', '11001', '10001', '01110'], 7: ['11111', '00001', '00010', '00100', '01000', '01000', '01000'] };
+  put('smoke', 1280, 460, 260, 260, [.3, .5, .9], .35, false); burst(1280, 460, 26, 105, 50, [.3, .65, 1]); burst(1280, 460, 14, 55, 40, [1, .8, .2]);
+  [...'2027'].forEach((d, n) => DOTS[d].forEach((row, y) => [...row].forEach((on, x) => { if (on == 1) put('spark', 1105 + (n * 6 + x) * 15.4, 170 + y * 15.4, 25, 25, [[1, .3, .35], [1, .8, .2], [.35, .9, .45], [.3, .65, 1]][n]); })));
   const raw = Buffer.alloc(H * (W * 3 + 1)); for (let y = 0; y < H; y++) for (let x = 0; x < W * 3; x++) raw[y * (W * 3 + 1) + 1 + x] = clamp(C[y * W * 3 + x]) * 255;
   const tb = [...Array(256)].map((_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
   const crc = b => { let c = ~0; for (const x of b) c = tb[(c ^ x) & 255] ^ (c >>> 8); return ~c >>> 0; };

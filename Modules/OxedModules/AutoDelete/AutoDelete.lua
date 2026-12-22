@@ -2,7 +2,7 @@
 -- Auto Confirm (built-in OxedHub module, id "autodelete")
 -- The game stops to ask before a lot of ordinary actions: destroying an item,
 -- selling something that could still be traded, equipping a bind-on-equip
--- piece, putting an enchant over another one. This lets the player choose,
+-- piece, enchanting an item that would then bind. This lets the player choose,
 -- one kind at a time, which of those questions they still want to see.
 --
 -- Every kind is off by default. A confirmation exists because the action cannot
@@ -94,12 +94,13 @@ local RULES = {
     CONFIRM_LOOT_ROLL               = { setting = "lootBind" },
 
     -- Enchanting
-    REPLACE_ENCHANT                 = { setting = "enchant" },
+    -- ⚠ No REPLACE_ENCHANT, REPLACE_TRADESKILL_ENCHANT or TRADE_REPLACE_ENCHANT:
+    -- replacing an enchant is protected, as USE_BIND is. A press from an addon
+    -- closed the popup with the enchant refused, so a ring that already had one
+    -- could not be enchanted at all. Those popups are the player's to click.
     BIND_ENCHANT                    = { setting = "enchant" },
-    REPLACE_TRADESKILL_ENCHANT      = { setting = "enchant" },
 
     -- Trade and mail
-    TRADE_REPLACE_ENCHANT           = { setting = "trade" },
     TRADE_POTENTIAL_BIND_ENCHANT    = { setting = "trade" },
     TRADE_POTENTIAL_REMOVE_TRANSMOG = { setting = "trade" },
     CONFIRM_MAIL_ITEM_UNREFUNDABLE  = { setting = "mail" },
@@ -395,7 +396,8 @@ local function ShowOptions()
         w:AddCheckbox(settings, "equipBind", "Equipping or using a bind-on-equip item",
             "The item becomes soulbound, as it would if you pressed Accept.")
         w:AddCheckbox(settings, "lootBind", "Looting or rolling on a bind-on-pickup item")
-        w:AddCheckbox(settings, "enchant", "Replacing or binding an enchant")
+        w:AddCheckbox(settings, "enchant", "Enchanting an item that would become soulbound",
+            "Replacing an enchant always asks: the game does not let addons accept that popup.")
         w:AddCheckbox(settings, "trade", "Trade warnings",
             "Enchanting an item in the trade window that would bind it, or lose its appearance.")
         w:AddCheckbox(settings, "mail", "Mailing a non-refundable item")

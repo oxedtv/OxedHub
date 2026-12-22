@@ -1245,11 +1245,11 @@ loginFrame:SetScript("OnEvent", function(self)
     OxedHub.ModuleAPI:Register({
         id       = "screenvfx",
         name     = "Oxed Screen VFX",
-        version  = "1.3.0",
+        version  = "1.4.0",
         author   = "Oxed",
         category = "character",
         added    = 20261218,
-        updated  = 20261221,
+        updated  = 20261222,
         keywords = { "xp", "experience", "honor", "reputation", "level", "gold", "coins", "money",
                      "spiders", "halloween", "bubbles", "crystals", "effect", "fun",
                      "loot", "mount", "achievement", "confetti", "fireworks", "combo", "kills", "pvp", "new year", "resurrection", "boss", "quest", "profession" },

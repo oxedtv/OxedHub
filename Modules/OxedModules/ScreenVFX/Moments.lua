@@ -37,7 +37,7 @@ local TICK  = "Interface\\RaidFrame\\ReadyCheck-Ready"
 local SKULL = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_8"
 local COINS = { "Interface\\MoneyFrame\\UI-GoldIcon", "Interface\\MoneyFrame\\UI-SilverIcon" }
 local ART   = "Interface\\AddOns\\OxedHub\\Media\\Textures\\VFX\\"   -- drawn by scripts\gen-vfx-textures.js
-local MAX_BITS = 320   -- never more small pieces on screen than this
+local MAX_BITS = 420   -- never more small pieces on screen than this
 
 local GOLD = { 1, 0.85, 0.3 }
 local EMBER = { 1, 0.4, 0.15 }
@@ -125,7 +125,8 @@ end
 
 -- One piece: from x, y it moves by dx, dy in t1 seconds, then by dx2, dy2 in
 -- t2 while it fades. `add` glows, `flutter` turns it over as it goes, `angle`
--- (radians) sets it askew and `swing` (degrees) rocks it.
+-- (radians) sets it askew and `swing` (degrees) rocks it. `hold` keeps it
+-- where it arrived for so long before the second part.
 local function Bit(o)
     local b = table.remove(bits)
     if not b then
@@ -145,7 +146,9 @@ local function Bit(o)
     b.second:SetOffset(o.dx2 or 0, o.dy2 or 0)
     b.second:SetDuration(o.t2)
     b.second:SetSmoothing(o.smooth2 or "IN")
+    b.second:SetStartDelay(o.hold or 0)
     b.fade:SetDuration(o.t2)
+    b.fade:SetStartDelay(o.hold or 0)
 
     b.frame:ClearAllPoints()
     b.frame:SetPoint("CENTER", VFX.Layer(), "BOTTOMLEFT", o.x, o.y)
@@ -165,7 +168,9 @@ end
 -- ── Pictures that stay in place ─────────────────────────────────────────────
 -- One picture from ART (`art`) at x, y: grows from fromX, fromY of its size
 -- to the whole of it, comes in over `fadeIn`, stays `hold`, goes over
--- `fadeOut`. `spin` turns it by so many degrees meanwhile.
+-- `fadeOut`. `spin` turns it by so many degrees meanwhile, `dx`, `dy` carry it
+-- along. `growTime` has it full size sooner: with fromX above 1 it slams in.
+-- `level` puts it over the pictures with a lower one.
 
 local sprites = {}
 
@@ -186,6 +191,10 @@ local function NewSprite()
     p.turn = p.move:CreateAnimation("Rotation")
     if p.turn.SetOrigin then p.turn:SetOrigin("CENTER", 0, 0) end
 
+    p.slide = frame:CreateAnimationGroup()
+    p.carry = p.slide:CreateAnimation("Translation")
+    p.carry:SetSmoothing("OUT")
+
     local g = frame:CreateAnimationGroup()
     p.group = g
     p.come = g:CreateAnimation("Alpha")
@@ -197,6 +206,7 @@ local function NewSprite()
     g:SetScript("OnFinished", function()
         frame:Hide()
         p.move:Stop()
+        p.slide:Stop()
         sprites[#sprites + 1] = p
     end)
     return p
@@ -220,7 +230,7 @@ local function Sprite(o)
     else
         p.grow:SetScale(1, 1)
     end
-    p.grow:SetDuration(life)
+    p.grow:SetDuration(o.growTime or life)
     p.turn:SetDegrees(o.spin or 0)
     p.turn:SetDuration(life)
     p.come:SetDuration(o.fadeIn or 0.15)
@@ -229,7 +239,13 @@ local function Sprite(o)
 
     p.frame:ClearAllPoints()
     p.frame:SetPoint("CENTER", VFX.Layer(), "BOTTOMLEFT", o.x, o.y)
+    p.frame:SetFrameLevel(VFX.Layer():GetFrameLevel() + (o.level or 1))
     p.frame:Show()
+    if o.dx or o.dy then
+        p.carry:SetOffset(o.dx or 0, o.dy or 0)
+        p.carry:SetDuration(life)
+        p.slide:Play()
+    end
     p.move:Play()
     p.group:Play()
 end
@@ -298,6 +314,99 @@ local function Flash(x, y, size, color)
     f.group:Play()
 end
 
+-- One streak of light thrown from x, y at `angle`, its tail behind it. `drop`
+-- is how far it sinks as it goes out, over `t2`.
+local function Streak(x, y, angle, reach, color, size, drop, t2)
+    local dx, dy = cos(angle) * reach, sin(angle) * reach
+    Bit({
+        texture = ART .. "streak", add = true, color = color, w = size, angle = angle - PI / 2,
+        x = x, y = y, dx = dx, dy = dy, t1 = 0.4 + random() * 0.12,
+        dx2 = dx * 0.18, dy2 = dy * 0.18 - (drop or 20), t2 = t2 or 0.5 + random() * 0.25,
+    })
+end
+
+local function Streaks(x, y, count, reach, color, size)
+    for i = 1, count do
+        Streak(x, y, (i + random() * 0.5) * 2 * PI / count, reach * (0.75 + random() * 0.25), color, size or 46)
+    end
+end
+
+-- The kinds of firework. Each gets the point, the number of sparks, how far
+-- they go and two colours.
+local SHELLS = {
+    -- Two balls of streaks, one inside the other.
+    function(x, y, sparks, reach, color, second)
+        Streaks(x, y, sparks, reach, color, 50)
+        Streaks(x, y, floor(sparks * 0.6), reach * 0.5, second, 36)
+    end,
+    -- A willow: golden streaks that hang in the air and sink slowly.
+    function(x, y, sparks, reach)
+        for i = 1, sparks do
+            Streak(x, y, (i + random() * 0.6) * 2 * PI / sparks, reach * (0.5 + random() * 0.5), GOLD, 46,
+                100 + random() * 70, 1.3 + random() * 0.5)
+        end
+    end,
+    -- A tilted ring round a small ball.
+    function(x, y, sparks, reach, color, second)
+        local tilt = random() * PI
+        for i = 1, sparks do
+            local t = i * 2 * PI / sparks
+            local u, v = cos(t) * reach * 1.15, sin(t) * reach * 0.4
+            Bit({
+                texture = ART .. "spark", add = true, color = color, w = 22, x = x, y = y,
+                dx = u * cos(tilt) - v * sin(tilt), dy = u * sin(tilt) + v * cos(tilt), t1 = 0.5,
+                dy2 = -35, t2 = 0.8,
+            })
+        end
+        Streaks(x, y, floor(sparks * 0.6), reach * 0.5, second, 36)
+    end,
+    -- A ball that goes on crackling where its sparks went out.
+    function(x, y, sparks, reach, color)
+        Streaks(x, y, sparks, reach, color, 46)
+        for _ = 1, sparks do
+            C_Timer.After(0.55 + random() * 0.6, function()
+                local t, far = random() * 2 * PI, reach * (0.4 + random() * 0.7)
+                Bit({
+                    texture = GLINT, add = true, color = random() < 0.5 and GOLD or nil, w = 16 + random() * 16,
+                    x = x + cos(t) * far, y = y + sin(t) * far - 12, t1 = 0.05, dy2 = -8, t2 = 0.2,
+                })
+            end)
+        end
+    end,
+    -- A heart.
+    function(x, y, sparks, reach, color)
+        local count = max(16, sparks)
+        for i = 1, count do
+            local t = i * 2 * PI / count
+            local across = sin(t) ^ 3
+            local up = (13 * cos(t) - 5 * cos(2 * t) - 2 * cos(3 * t) - cos(4 * t)) / 16
+            Bit({
+                texture = ART .. "spark", add = true, color = color, w = 24, x = x, y = y,
+                dx = across * reach, dy = up * reach, t1 = 0.5, hold = 0.25, dy2 = -40, t2 = 0.7,
+            })
+        end
+    end,
+}
+
+-- One firework going off at x, y.
+local function Shell(x, y, sparks)
+    local first = random(#PARTY)
+    local color, second = PARTY[first], PARTY[(first + random(#PARTY - 1) - 1) % #PARTY + 1]
+    local reach = 110 + random() * 60
+    Flash(x, y, 150, color)
+    Sprite({ art = "glow", color = color, w = 320, x = x, y = y, alpha = 0.6, fromX = 0.4, fadeIn = 0.05, fadeOut = 0.6 })
+    -- Its smoke, lit by its colour, drifts off.
+    Sprite({ art = "smoke", solid = true, color = { 0.25 + color[1] * 0.4, 0.25 + color[2] * 0.4, 0.25 + color[3] * 0.4 },
+        w = reach * 2, x = x, y = y, alpha = 0.28, fromX = 0.5, spin = 20, dx = 30, dy = -14,
+        fadeIn = 0.3, hold = 0.2, fadeOut = 1.4 })
+    if SparkTexture("moments") then
+        Ring(x, y, sparks, reach, color)   -- the player chose stars, moons or skulls
+    else
+        -- The heart is a rare one.
+        SHELLS[random() < 0.08 and 5 or random(4)](x, y, sparks, reach, color, second)
+    end
+end
+
 -- `shots` fireworks over the upper part of the screen, one after another.
 local function Fireworks(shots, sparks)
     local layer = VFX.Layer()
@@ -305,18 +414,23 @@ local function Fireworks(shots, sparks)
     for i = 1, shots do
         C_Timer.After((i - 1) * 0.28 + random() * 0.1, function()
             local x, y = W * (0.22 + random() * 0.56), H * (0.58 + random() * 0.27)
-            local color = PARTY[random(#PARTY)]
-            -- The rocket climbs, then bursts where it stops.
+            -- The rocket climbs, shedding embers, then bursts where it stops.
             local climb, lean = H * (0.25 + random() * 0.1), (random() - 0.5) * 50
             Bit({
-                texture = GLINT, add = true, color = GOLD, w = 9, h = 44,
-                x = x - lean, y = y - climb, dx = lean, dy = climb, t1 = 0.45, t2 = 0.08,
+                texture = ART .. "streak", add = true, color = GOLD, w = 64, angle = -lean / climb,
+                x = x - lean, y = y - climb, dx = lean, dy = climb, t1 = 0.45, smooth1 = "NONE", t2 = 0.08,
             })
-            C_Timer.After(0.42, function()
-                Flash(x, y, 130, color)
-                Sprite({ art = "glow", color = color, w = 260, x = x, y = y, alpha = 0.6, fromX = 0.4, fadeIn = 0.05, fadeOut = 0.6 })
-                Ring(x, y, sparks, 110 + random() * 60, color)
-            end)
+            for k = 1, 4 do
+                local p = k / 5
+                C_Timer.After(0.45 * p, function()
+                    Bit({
+                        texture = GLINT, add = true, color = EMBER, w = 9 + random() * 6,
+                        x = x - lean * (1 - p), y = y - climb * (1 - p) - 14, t1 = 0.05,
+                        dx2 = (random() - 0.5) * 24, dy2 = -30, t2 = 0.5,
+                    })
+                end)
+            end
+            C_Timer.After(0.42, function() Shell(x, y, sparks) end)
         end)
     end
 end
@@ -403,6 +517,7 @@ end
 -- For Combo.lua and Milestones.lua.
 Moments.Flash, Moments.Ring, Moments.Bit, Moments.Fireworks = Flash, Ring, Bit, Fireworks
 Moments.Sprite, Moments.ART = Sprite, ART
+Moments.Streaks, Moments.Shell, Moments.COINS, Moments.PARTY = Streaks, Shell, COINS, PARTY
 Moments.Scaled, Moments.SetGrow, Moments.SetFade = Scaled, SetGrow, SetFade
 
 -- ── The moments ─────────────────────────────────────────────────────────────
