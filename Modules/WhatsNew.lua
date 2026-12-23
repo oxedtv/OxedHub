@@ -70,6 +70,14 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.5.12",
+        lines = {
+            { "CHANGED", "Oxed Screen VFX: a new level is a real event. Light gathers over your head and the level's number slams into a golden seal. Every tenth level adds fireworks, the last one a wreath too.", "both" },
+            { "CHANGED", "Oxed Screen VFX: grander loot. A legendary falls from the sky as a star and hangs in a shaft of light with its name before it flies into your bags, and an epic stands in a beam of its colour first.", "both" },
+            { "CHANGED", "Oxed Screen VFX: a Mythic+ key in time. The keystone lands with its level on it, cracks and breaks apart, with a star for each level it went up. Three stars light up the whole screen.", "midnight" },
+        },
+    },
+    {
         version = "2.5.11",
         lines = {
             { "NEW", "Modules page: the cards are sorted into sections such as Combat, Bosses, Bags and Interface, with new and updated modules first. Click a heading to fold a section away, or fold them all at once; your choice is remembered.", "both" },

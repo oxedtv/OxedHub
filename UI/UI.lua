@@ -1641,12 +1641,12 @@ function UI:CreateDashboardTab()
     end)
 
     -- ───────────────────────────────────────────────────────────────
-    -- CARD 1: RELEASE NOTES (RELEASE 2.5.11)
+    -- CARD 1: RELEASE NOTES (RELEASE 2.5.12)
     -- ───────────────────────────────────────────────────────────────
     local relTitle = card1:CreateFontString(nil, "OVERLAY", "QuestFont_Shadow_Huge")
     relTitle:SetPoint("TOP", card1, "TOP", 0, -12)
     relTitle:SetTextColor(1, 0.82, 0, 1)
-    relTitle:SetText(L["RELEASE_TITLE"] or "Release 2.5.11")
+    relTitle:SetText(L["RELEASE_TITLE"] or "Release 2.5.12")
     local rName, rHeight, rFlags = relTitle:GetFont()
     if rName then relTitle:SetFont(OxedHub:GetFont(rName), rHeight * 1.1, rFlags) end
 
@@ -1728,8 +1728,8 @@ function UI:CreateDashboardTab()
     -- describing features that shipped many versions ago -- so an update
     -- looked like nothing had changed. Keep it to what is actually new.
     local relLines = {
+        L["•  Screen VFX: grander new levels, keys and legendaries."],
         L["•  Modules page: sections, and a filter for on, off, new."],
-        L["•  Screen VFX: wings, a golden wreath, new fireworks."],
         L["•  Fixed: Auto Confirm got in the way of new enchants."],
         L["•  Sounds and animations live in their own two packs."],
         L["•  Grab either pack from CurseForge:"],

@@ -4,8 +4,8 @@
 --
 --   * XP crystals: when you gain experience, honor or reputation, small cut
 --     crystals burst out from under your character, fan out, and are pulled
---     into the XP bar, each landing with a spark. A new level is a big golden
---     burst. A line such as "+1,234 experience" rises and fades.
+--     into the XP bar, each landing with a spark. A line such as
+--     "+1,234 experience" rises and fades.
 --   * Coins: when you gain money, gold, silver and copper coins spin out the
 --     same way and fly into your bags.
 --   * Spiders: colourful spiders dash across the screen, during Hallow's End
@@ -15,6 +15,8 @@
 --   * Combo: kills in a row count up and make the crystals bigger (Combo.lua).
 --   * Milestones: back to life, new ranks, player kills, round numbers and
 --     New Year (Milestones.lua).
+--   * Triumphs: how a new level, a key in time and good loot look
+--     (Triumphs.lua).
 --
 -- Nothing runs between gains. A crystal or coin is a frame of plain colour
 -- triangles (corners placed with SetVertexOffset, set once when it is made)
@@ -777,7 +779,12 @@ events:SetScript("OnEvent", function(_, event, arg1)
     elseif event == "CHAT_MSG_COMBAT_FACTION_CHANGE" then
         OnReputation(arg1)
     elseif event == "PLAYER_LEVEL_UP" then
-        if settings.level then GainBurst("level", arg1, 1) end
+        local T, level = OxedHub.ScreenVFX.Triumphs, Plain(arg1)
+        if settings.level and T and level then
+            T:OnLevel(level)
+        elseif settings.level then
+            GainBurst("level", arg1, 1)
+        end
     elseif event == "QUEST_TURNED_IN" then
         lastQuestDone = GetTime()
     elseif event == "PLAYER_REGEN_DISABLED" then
@@ -844,8 +851,10 @@ local function Test(what)
         if OxedHub.ScreenVFX.Combo then OxedHub.ScreenVFX.Combo:Test() end
         return
     end
-    if what == "level" then
-        GainBurst("level", (UnitLevel and Plain(UnitLevel("player")) or 1) + 1, 1)
+    local T = OxedHub.ScreenVFX.Triumphs
+    if T and (what == "level" or what == "max") then
+        BuildLayer()
+        T:Level((UnitLevel and Plain(UnitLevel("player")) or 1) + (what == "max" and 0 or 1), what == "max" and 2 or nil)
     elseif what == "honor" then
         GainBurst("honor", 150, 0.03)
     elseif what == "rep" then
@@ -1037,7 +1046,8 @@ local BUILD = {
             "Exploring, gathering, the end of a dungeon and the like.")
         LookRows(left, "xp", CRYSTAL_LOOKS, "quest")
         left:Heading("New level")
-        left:AddCheckbox(settings, "level", "A golden burst on a new level")
+        left:AddCheckbox(settings, "level", "A golden burst on a new level",
+            "The level's number slams into a seal of light over your head. Every tenth level adds fireworks, the last one a wreath too.")
         LookRows(left, "level", CRYSTAL_LOOKS, "level")
 
         right:Heading("Try it")
@@ -1099,7 +1109,7 @@ local BUILD = {
     moments = function(left, right)
         left:Heading("Loot and money")
         left:AddCheckbox(settings, "loot", "Good loot flies into your bags",
-            "Its icon, with a trail in the colour of its quality. Epic and better also flash.")
+            "Its icon, with a trail in the colour of its quality. An epic stands in a beam of light first, a legendary falls from the sky.")
         left:AddChoice(settings, "lootFrom", "Loot from", {
             { value = 3, text = "Rare" },
             { value = 4, text = "Epic" },
@@ -1124,7 +1134,7 @@ local BUILD = {
             "A skull bursts over the boss's name, confetti flies from both sides and fireworks go up.")
         if OxedHub.IsMainline then
             right:AddCheckbox(settings, "key", "Fireworks for a Mythic+ key in time",
-                "The higher the key, the more of them.")
+                "The keystone breaks over its level, with a star for each level it went up. The higher the key, the more fireworks.")
         end
         right:AddCheckbox(settings, "pvpKill", "Red shards for killing a player",
             "More of them for kills in a row. In battlegrounds and arenas an assist counts too.")
@@ -1245,11 +1255,11 @@ loginFrame:SetScript("OnEvent", function(self)
     OxedHub.ModuleAPI:Register({
         id       = "screenvfx",
         name     = "Oxed Screen VFX",
-        version  = "1.4.0",
+        version  = "1.5.0",
         author   = "Oxed",
         category = "character",
         added    = 20261218,
-        updated  = 20261222,
+        updated  = 20261223,
         keywords = { "xp", "experience", "honor", "reputation", "level", "gold", "coins", "money",
                      "spiders", "halloween", "bubbles", "crystals", "effect", "fun",
                      "loot", "mount", "achievement", "confetti", "fireworks", "combo", "kills", "pvp", "new year", "resurrection", "boss", "quest", "profession" },

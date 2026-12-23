@@ -1,4 +1,4 @@
-// Draws the textures of Oxed Screen VFX's milestones (Media/Textures/VFX).
+// Draws the textures of Oxed Screen VFX's bigger effects (Media/Textures/VFX).
 //   node scripts/gen-vfx-textures.js [mock.png]
 // White or grey pictures with a soft alpha: the addon tints them. With a path,
 // also writes a rough mock of the effects over a dark ground, to look at.
@@ -187,13 +187,73 @@ T.laurel = draw(256, 256, (u, v) => {
   return [0.6, t < 1.0 ? smooth(0.018, 0.008, Math.abs(d - 0.7)) : 0];
 });
 
+// A round seal of light: two rims with signs between them, an eight-point star inside.
+T.sigil = draw(256, 256, (u, v) => {
+  const d = Math.hypot(u, v), t = Math.atan2(v, u) + Math.PI, K = 18, line = (q, w) => smooth(w, w * 0.35, Math.abs(q));
+  let a = Math.max(line(d - 0.9, 0.02), line(d - 0.7, 0.013), line(d - 0.33, 0.013) * 0.8);
+  for (const turn of [0, Math.PI / 4]) {
+    const c = Math.cos(turn), s = Math.sin(turn), q = Math.max(Math.abs(u * c - v * s), Math.abs(u * s + v * c));
+    a = Math.max(a, line(q - 0.492, 0.013) * 0.85);
+  }
+  // A sign is a stem and two strokes, picked from these.
+  const z = t / (2 * Math.PI) * K, k = Math.floor(z), x = (0.5 - z + k) * 2 * Math.PI / K * 0.8, y = d - 0.8, w = 0.013;
+  const stroke = (x1, y1, x2, y2) => {
+    const l = clamp(((x - x1) * (x2 - x1) + (y - y1) * (y2 - y1)) / ((x2 - x1) ** 2 + (y2 - y1) ** 2));
+    a = Math.max(a, line(Math.hypot(x - x1 - (x2 - x1) * l, y - y1 - (y2 - y1) * l), w));
+  };
+  const S = [[0, 0.055, 0.045, 0.02], [0, 0.02, 0.045, 0.055], [0, 0, 0.045, -0.04], [0, -0.055, 0.045, -0.02], [-0.045, 0.05, 0, 0.015], [-0.045, -0.05, 0, -0.01], [-0.045, 0, 0.045, 0]];
+  const one = Math.floor(hash(k + 2) * 7), two = (one + 1 + Math.floor(hash(k + 33) * 6)) % 7;
+  stroke(0, -0.06, 0, 0.06); stroke(...S[one]); stroke(...S[two]);
+  return [1, (a + gauss(d - 0.9, 0.04) * 0.25 + gauss(d - 0.7, 0.04) * 0.15) * smooth(1, 0.94, d)];
+});
+// A keystone: a six-sided block with a bevelled rim round a rough face; and the
+// same block in five pieces, each drawn where it belongs, so that together they
+// are the whole. The seams between them glow in a picture of their own.
+const CUTS = [0.35, 1.7, 2.75, 4.05, 5.35];
+const cutAt = (k, d) => { const z = d * 5 + k * 17, i = Math.floor(z); return CUTS[k] + (hash(i) + (hash(i + 1) - hash(i)) * (z - i) - 0.5) * 0.55; };
+const stone = (u, v) => {
+  let d = -1, face = 0;
+  for (let k = 0; k < 6; k++) { const t = k * Math.PI / 3, q = u * Math.cos(t) + v * Math.sin(t); if (q > d) { d = q; face = t; } }
+  const lit = Math.cos(face - 2.2), a = smooth(0.815, 0.795, d), rough = cloud(u * 5 + 40, v * 5 + 13);
+  if (d > 0.77) return [0.5 + lit * 0.12, a];
+  if (d > 0.61) return [0.66 + lit * 0.26 + (rough - 0.5) * 0.16, a];
+  if (d > 0.575) return [0.2 - lit * 0.1, a];
+  return [0.36 + (rough - 0.5) * 0.42 + 0.12 * v - 0.08 * u + (d > 0.55 ? 0.1 : 0), a];
+};
+const pieceOf = (u, v) => {
+  const d = Math.hypot(u, v), t = (Math.atan2(v, u) + 2 * Math.PI) % (2 * Math.PI);
+  for (let k = 0; k < 5; k++) if (t >= cutAt(k, d) && (k === 4 || t < cutAt(k + 1, d))) return k;
+  return 4;
+};
+T.stone = draw(256, 256, stone);
+for (let k = 0; k < 5; k++) T['stone' + (k + 1)] = draw(256, 256, (u, v) => pieceOf(u, v) === k ? stone(u, v) : [1, 0]);
+T.seams = draw(256, 256, (u, v) => {
+  const d = Math.hypot(u, v), t = Math.atan2(v, u);
+  let a = Math.pow(clamp(1 - d * 4), 1.5), h = -1;
+  for (let k = 0; k < 6; k++) h = Math.max(h, u * Math.cos(k * Math.PI / 3) + v * Math.sin(k * Math.PI / 3));
+  for (let k = 0; k < 5; k++) {
+    const q = Math.abs(((t - cutAt(k, d)) % (2 * Math.PI) + 3 * Math.PI) % (2 * Math.PI) - Math.PI) * d;
+    a = Math.max(a, smooth(0.022, 0.004, q) + gauss(q, 0.045) * 0.45);
+  }
+  return [1, a * smooth(0.86, 0.78, h)];
+});
+// A five-point star, cut like a gem.
+T.star = draw(128, 128, (u, v) => {
+  const t = Math.atan2(u, v) + 2 * Math.PI, F = 2 * Math.PI / 5, q = ((t + F / 2) % F) - F / 2, d = Math.hypot(u, v);
+  const x = Math.abs(d * Math.sin(q)), y = d * Math.cos(q), R = 0.9, r = 0.4, ix = r * Math.sin(F / 2), iy = r * Math.cos(F / 2);
+  const off = ((R - y) * ix - x * (R - iy)) / Math.hypot(ix, R - iy);          // how far inside the edge
+  const dir = Math.atan2(u, v) - q + (q > 0 ? 1 : -1) * 0.9;                    // where this facet looks
+  const rim = smooth(0.06, 0.045, off);
+  return [clamp(0.72 + 0.26 * Math.cos(dir + 0.6) + rim * 0.16), smooth(0, 0.025, off)];
+});
+
 fs.mkdirSync(OUT, { recursive: true });
 for (const k in T) tga(k, T[k]);
 console.log(Object.keys(T).length, 'textures in', OUT);
 
 if (process.argv[2]) {
-  const W = 1500, H = 620, C = new Float32Array(W * H * 3);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const b = 0.2 + 0.05 * noise(x / 23 + 7 * Math.floor(y / 40)) - 0.06 * y / H; C.set([b * 1.05, b * 0.95, b * 0.9], (y * W + x) * 3); }
+  const W = 1500, H = 1240, C = new Float32Array(W * H * 3);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const b = 0.2 + 0.05 * noise(x / 23 + 7 * Math.floor(y / 40)) - 0.06 * (y % 620) / 620; C.set([b * 1.05, b * 0.95, b * 0.9], (y * W + x) * 3); }
   const put = (t, cx, cy, w, h, col, al = 1, add = true, rot = 0) => {
     const im = T[t], c = Math.cos(rot), s = Math.sin(rot), R = Math.ceil(Math.hypot(w, h) / 2);
     for (let y = Math.max(0, cy - R | 0); y < Math.min(H, cy + R); y++) for (let x = Math.max(0, cx - R | 0); x < Math.min(W, cx + R); x++) {
@@ -224,6 +284,18 @@ if (process.argv[2]) {
   const DOTS = { 2: ['01110', '10001', '00001', '00110', '01000', '10000', '11111'], 0: ['01110', '10001', '10011', '10101', '11001', '10001', '01110'], 7: ['11111', '00001', '00010', '00100', '01000', '01000', '01000'] };
   put('smoke', 1280, 460, 260, 260, [.3, .5, .9], .35, false); burst(1280, 460, 26, 105, 50, [.3, .65, 1]); burst(1280, 460, 14, 55, 40, [1, .8, .2]);
   [...'2027'].forEach((d, n) => DOTS[d].forEach((row, y) => [...row].forEach((on, x) => { if (on == 1) put('spark', 1105 + (n * 6 + x) * 15.4, 170 + y * 15.4, 25, 25, [[1, .3, .35], [1, .8, .2], [.35, .9, .45], [.3, .65, 1]][n]); })));
+  // new level
+  put('beam', 190, 940, 330, 600, G, .55); put('beam', 190, 930, 150, 620, L, .5); put('wave', 190, 1190, 400, 100, G, .8); put('glow', 190, 1180, 320, 110, L, .7);
+  put('rays', 190, 880, 460, 460, G, .45); put('sigil', 190, 880, 300, 300, G, .85); put('glow', 190, 880, 300, 300, [1, .6, .15], .6); burst(190, 880, 24, 190, 56, G);
+  // a key: struck, then broken
+  const S = [.62, .72, 1.1], A = [.45, .7, 1];
+  put('sigil', 560, 900, 400, 400, A, .6, true, .3); put('glow', 560, 900, 380, 380, A, .5); put('stone', 560, 900, 270, 270, S, 1, false); put('seams', 560, 900, 270, 270, G, .9);
+  put('rays', 930, 930, 460, 460, G, .55); put('glow', 930, 930, 340, 340, G, .5);
+  [[60, 45], [-15, 75], [-80, 25], [-45, -70], [50, -60]].forEach(([x, y], i) => put('stone' + (i + 1), 930 + x, 930 - y, 270, 270, S, .95, false, (i - 2) * .2));
+  [-1, 0, 1].forEach(i => put('star', 930 + i * 92, 750 - (i ? 0 : 22), i ? 74 : 92, i ? 74 : 92, G, 1, false));
+  // a legendary
+  const O = [1, .5, 0];
+  put('beam', 1290, 900, 260, 660, O, .8); put('beam', 1290, 900, 90, 680, L, .8); put('rays', 1290, 920, 420, 420, O, .6); put('sigil', 1290, 920, 260, 260, O, .9, true, .2); put('glow', 1290, 920, 260, 260, O, .8);
   const raw = Buffer.alloc(H * (W * 3 + 1)); for (let y = 0; y < H; y++) for (let x = 0; x < W * 3; x++) raw[y * (W * 3 + 1) + 1 + x] = clamp(C[y * W * 3 + x]) * 255;
   const tb = [...Array(256)].map((_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
   const crc = b => { let c = ~0; for (const x of b) c = tb[(c ^ x) & 255] ^ (c >>> 8); return ~c >>> 0; };

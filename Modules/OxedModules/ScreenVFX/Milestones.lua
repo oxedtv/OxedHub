@@ -157,6 +157,8 @@ local function Edges(color, alpha, hold)
         fadeIn = 0.12, hold = hold, fadeOut = 0.9 })
 end
 
+Milestones.Rays, Milestones.Wave, Milestones.Edges = Rays, Wave, Edges   -- for Triumphs.lua
+
 local FEATHER = { 1, 0.98, 0.92 }
 local function Feather(x, y, dx, dy)
     M.Bit({

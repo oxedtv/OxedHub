@@ -3,14 +3,14 @@
 -- first and starts and stops this file)
 --
 --   * Good loot: its icon pops out and flies into your bags with a trail in
---     its quality's colour; epic and better also flash.
+--     its quality's colour; epic and legendary do more first (Triumphs.lua).
 --   * A new mount, pet or toy: its icon opens on screen under fireworks.
 --   * A big purchase: coins spill out of your bags.
 --   * An achievement: golden stars burst from its pop-up.
 --   * A quest's last objective: a tick and a ring of sparks.
 --   * A profession point: sparks in the profession's own colour.
 --   * A boss beaten: a skull bursts under the boss's name, confetti cannons and
---     fireworks. A key in time: fireworks, more for a higher key.
+--     fireworks. A key in time is drawn in Triumphs.lua too.
 --
 -- Everything here is a small texture moved by the game's animation system.
 -- Nothing runs between moments. Loot lines can be secret in a fight or an
@@ -463,33 +463,30 @@ local function NewIcon()
             -- No smoothing: the trail works out where the icon is by time.
             move = g:CreateAnimation("Translation")
             move:SetOrder(2)
-            move:SetStartDelay(HOLD)
-            move:SetDuration(FLY)
         end
         local fade = g:CreateAnimation("Alpha")
         fade:SetOrder(2)
         SetFade(fade, 1, 0)
-        -- A flying icon fades only as it reaches the bags.
-        fade:SetStartDelay(flies and (HOLD + FLY - 0.12) or 1.5)
-        fade:SetDuration(flies and 0.12 or 0.6)
         g:SetScript("OnFinished", function()
             frame:Hide()
             icons[#icons + 1] = n
         end)
         return g, move, fade
     end
-    n.flyGroup, n.move = Build(true)
+    n.flyGroup, n.move, n.flyFade = Build(true)
     n.stayGroup, _, n.stayFade = Build(false)
     return n
 end
 
--- `hold` bursts an icon that stays: gone in a blink after that long.
+-- `hold` is how long a flying icon waits first (HOLD unless told); it bursts
+-- an icon that stays: gone in a blink after that long.
 local function Icon(texture, color, size, x, y, tx, ty, hold)
     local n = table.remove(icons) or NewIcon()
     local layer = VFX.Layer()
     n.frame:SetSize(size, size)
     n.frame:ClearAllPoints()
     n.frame:SetPoint("CENTER", layer, "BOTTOMLEFT", x, y)
+    n.frame:SetFrameLevel(layer:GetFrameLevel() + 7)   -- over the light behind it
     n.tex:SetTexture(texture)
     n.tex:ClearAllPoints()
     if color then
@@ -506,6 +503,11 @@ local function Icon(texture, color, size, x, y, tx, ty, hold)
     n.frame:Show()
     if tx then
         n.move:SetOffset(tx - x, ty - y)
+        n.move:SetStartDelay(hold or HOLD)
+        n.move:SetDuration(FLY)
+        -- It fades only as it reaches the bags.
+        n.flyFade:SetStartDelay((hold or HOLD) + FLY - 0.12)
+        n.flyFade:SetDuration(0.12)
         n.flyGroup:Play()
     else
         n.stayFade:SetStartDelay(hold or 1.5)
@@ -514,53 +516,33 @@ local function Icon(texture, color, size, x, y, tx, ty, hold)
     end
 end
 
--- For Combo.lua and Milestones.lua.
+-- For Combo.lua, Milestones.lua and Triumphs.lua.
 Moments.Flash, Moments.Ring, Moments.Bit, Moments.Fireworks = Flash, Ring, Bit, Fireworks
 Moments.Sprite, Moments.ART = Sprite, ART
 Moments.Streaks, Moments.Shell, Moments.COINS, Moments.PARTY = Streaks, Shell, COINS, PARTY
 Moments.Scaled, Moments.SetGrow, Moments.SetFade = Scaled, SetGrow, SetFade
+Moments.Icon, Moments.GLINT = Icon, GLINT
+Moments.POP, Moments.HOLD, Moments.FLY = POP, HOLD, FLY
 
 -- ── The moments ─────────────────────────────────────────────────────────────
 
-local function QualityColor(quality)
-    local c = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
-    if c and c.r then return { c.r, c.g, c.b } end
-    return GOLD
+local function ShowLoot(texture, quality, name)
+    if VFX.Triumphs then VFX.Triumphs:Loot(texture, quality, name) end
 end
 
-local function ShowLoot(texture, quality)
-    local color = QualityColor(quality)
-    local ox, oy = VFX.Origin()
-    local x, y = ox + (random() - 0.5) * 80, oy + 40
-    local tx, ty = VFX.BagPoint()
-    Icon(texture, color, quality >= 4 and 52 or 40, x, y, tx, ty)
-    if quality >= 4 then
-        Flash(x, y, quality >= 5 and 320 or 220, color)
-        Ring(x, y, Scaled(quality >= 5 and 26 or 14), quality >= 5 and 150 or 100, color)
-    end
-    -- The trail, left where the icon is at that moment.
-    local steps = 14
-    for i = 1, steps do
-        local p = i / steps
-        C_Timer.After(POP + HOLD + FLY * p, function()
-            Bit({
-                texture = GLINT, add = true, color = color, w = 26 - 10 * p,
-                x = x + (tx - x) * p, y = y + (ty - y) * p,
-                dx = (random() - 0.5) * 14, dy = (random() - 0.5) * 14, t1 = 0.12,
-                dy2 = -12, t2 = 0.4,
-            })
-        end)
-    end
-end
-
--- Several items at once go one after another, and never more than five wait.
-local waiting = 0
-local function QueueLoot(texture, quality)
-    if waiting >= 5 then return end
-    local delay = waiting * 0.35
+-- Several items at once go one after another, a better one taking longer. No
+-- more than five wait, but a legendary is never left out.
+local waiting, freeAt = 0, 0
+local function QueueLoot(texture, quality, name)
+    if not VFX.Triumphs or (waiting >= 5 and quality < 5) then return end
+    local now = GetTime()
+    local start = max(now, freeAt)
+    freeAt = start + VFX.Triumphs:LootGap(quality)
     waiting = waiting + 1
-    C_Timer.After(delay, function() ShowLoot(texture, quality) end)
-    C_Timer.After(delay + 0.35, function() waiting = max(0, waiting - 1) end)
+    C_Timer.After(start - now, function()
+        waiting = waiting - 1
+        ShowLoot(texture, quality, name)
+    end)
 end
 
 local function ShowCollected(texture)
@@ -705,9 +687,8 @@ local function ShowBoss(name)
     end
 end
 
-local function ShowKey(level)
-    Fireworks(min(12, 3 + floor(level / 2)), Scaled(min(26, 12 + level)))
-    if level > 0 then VFX.ShowText("|cffffd633+" .. level .. "|r", "moments") end
+local function ShowKey(level, upgrades)
+    if VFX.Triumphs then VFX.Triumphs:Key(level, upgrades) end
 end
 
 -- ── Loot lines ──────────────────────────────────────────────────────────────
@@ -744,7 +725,7 @@ local function OnLoot(msg)
     if not (ok and texture) then return end
     -- Blue crafting materials drop by the dozen.
     if class == 7 and quality < 4 then return end
-    QueueLoot(texture, quality)
+    QueueLoot(texture, quality, msg:match("|h%[(.-)%]|h"))
 end
 
 -- ── Mounts, pets and toys ───────────────────────────────────────────────────
@@ -817,7 +798,7 @@ local function OnKeyDone()
     if not (C and C.GetChallengeCompletionInfo) then return end
     local ok, info = pcall(C.GetChallengeCompletionInfo)
     if not ok or type(info) ~= "table" or Secret(info.onTime) or not info.onTime then return end
-    ShowKey(VFX.Plain(info.level) or 0)
+    ShowKey(VFX.Plain(info.level) or 0, VFX.Plain(info.keystoneUpgradeLevels))
 end
 
 -- ── Watching ────────────────────────────────────────────────────────────────
@@ -875,8 +856,20 @@ function Moments:OnSpent(copper, before)
 end
 
 -- /oxvfx <name> and the options' buttons. True when the name is one of ours.
+local function TestLoot(quality)
+    ShowLoot("Interface\\Icons\\INV_Sword_39", quality, "Thunderfury")
+end
+local testQuality = 5
 local TESTS = {
-    loot = function() ShowLoot("Interface\\Icons\\INV_Sword_39", random(3, 5)) end,
+    -- Rare, epic, legendary, one after another.
+    loot = function()
+        testQuality = testQuality % 5 + 1
+        if testQuality < 3 then testQuality = 3 end
+        TestLoot(testQuality)
+    end,
+    rare = function() TestLoot(3) end,
+    epic = function() TestLoot(4) end,
+    legendary = function() TestLoot(5) end,
     mount = function() ShowCollected("Interface\\Icons\\Ability_Mount_RidingHorse") end,
     spend = function() ShowSpent(random(1000, 5000) * 10000) end,
     achievement = ShowAchievement,
@@ -887,7 +880,7 @@ local TESTS = {
         ShowCraft(lines[random(#lines)])
     end,
     boss = function() ShowBoss("Ragnaros") end,
-    key = function() ShowKey(random(2, 20)) end,
+    key = function() ShowKey(random(2, 20), random(1, 3)) end,
 }
 
 function Moments:Test(what)
