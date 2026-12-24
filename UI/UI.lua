@@ -1550,7 +1550,7 @@ function UI:CreateDashboardTab()
     sliderScroll:SetScrollChild(sliderContent)
 
     local cards = {}
-    local numCards = 7
+    local numCards = 8
     local activeCardIndex = 1
 
     -- Default inner dimensions (updated dynamically by OnSizeChanged)
@@ -1611,16 +1611,19 @@ function UI:CreateDashboardTab()
         table.insert(cards, card)
     end
 
-    -- The WoW Forever beta notice is first for now, then the pack countdown,
-    -- the release notes and the guides. To retire the notice: drop this card,
-    -- set numCards back to 6 and take 1 off every card number below.
-    local foreverCard = cards[1]
-    local packsCard = cards[2]
-    local card1 = cards[3]
-    local card2 = cards[4]
-    local card3 = cards[5]
-    local card4 = cards[6]
-    local card5 = cards[7]
+    -- The snowman's page comes first and shows only during Winter Veil. Then
+    -- the WoW Forever beta notice, the packs, the release notes and the guides.
+    -- To retire the notice: drop its card, set numCards back to 7 and take 1 off
+    -- every card number below.
+    local snowCard = cards[1]
+    local foreverCard = cards[2]
+    local packsCard = cards[3]
+    local card1 = cards[4]
+    local card2 = cards[5]
+    local card3 = cards[6]
+    local card4 = cards[7]
+    local card5 = cards[8]
+    if OxedHub.ScreenVFX and OxedHub.ScreenVFX.SnowmanCard then OxedHub.ScreenVFX.SnowmanCard:Fill(snowCard) end
 
     -- Responsive resizing of cards and content
     showcaseContainer:SetScript("OnSizeChanged", function(self, width, height)
@@ -1641,12 +1644,12 @@ function UI:CreateDashboardTab()
     end)
 
     -- ───────────────────────────────────────────────────────────────
-    -- CARD 1: RELEASE NOTES (RELEASE 2.5.12)
+    -- CARD 1: RELEASE NOTES (RELEASE 2.5.13)
     -- ───────────────────────────────────────────────────────────────
     local relTitle = card1:CreateFontString(nil, "OVERLAY", "QuestFont_Shadow_Huge")
     relTitle:SetPoint("TOP", card1, "TOP", 0, -12)
     relTitle:SetTextColor(1, 0.82, 0, 1)
-    relTitle:SetText(L["RELEASE_TITLE"] or "Release 2.5.12")
+    relTitle:SetText(L["RELEASE_TITLE"] or "Release 2.5.13")
     local rName, rHeight, rFlags = relTitle:GetFont()
     if rName then relTitle:SetFont(OxedHub:GetFont(rName), rHeight * 1.1, rFlags) end
 
@@ -1728,9 +1731,9 @@ function UI:CreateDashboardTab()
     -- describing features that shipped many versions ago -- so an update
     -- looked like nothing had changed. Keep it to what is actually new.
     local relLines = {
+        L["•  Build your own snowman, dressed as your class."],
+        L["•  A snowman grows while you fly, ready when you land."],
         L["•  Screen VFX: grander new levels, keys and legendaries."],
-        L["•  Modules page: sections, and a filter for on, off, new."],
-        L["•  Fixed: Auto Confirm got in the way of new enchants."],
         L["•  Sounds and animations live in their own two packs."],
         L["•  Grab either pack from CurseForge:"],
     }
@@ -2081,7 +2084,7 @@ function UI:CreateDashboardTab()
         OxedHubDB.globalSettings = OxedHubDB.globalSettings or {}
         OxedHubDB.globalSettings.packCardHidden = time()   -- when; it comes back after PACK_CARD_REST
         UI:ApplyPackCardOrder()
-        UI:SetDashboardCard(2, false)
+        UI:SetDashboardCard(3, false)
     end)
     hideBtn:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
@@ -2095,7 +2098,7 @@ function UI:CreateDashboardTab()
 
     -- Which of the two comes first. "Got it, hide this" (saved for the
     -- account) moves it behind the Forever page and the release notes;
-    -- /oxpacks turns it back. Only the first three move, so every other page
+    -- /oxpacks turns it back. Only the three after the snowman's move, so every other page
     -- keeps its number.
     function UI:ApplyPackCardOrder()
         -- Moved back for ten days at a time: then it is first again, with its
@@ -2107,9 +2110,9 @@ function UI:CreateDashboardTab()
         if DaysLeft() <= 0 then hidden = false end
         -- Shown: the packs page opens the slider, ahead of the Forever page.
         if hidden then
-            cards[1], cards[2], cards[3] = foreverCard, card1, packsCard
+            cards[2], cards[3], cards[4] = foreverCard, card1, packsCard
         else
-            cards[1], cards[2], cards[3] = packsCard, foreverCard, card1
+            cards[2], cards[3], cards[4] = packsCard, foreverCard, card1
         end
         hideBtn:SetShown(not hidden and DaysLeft() > 0)   -- nothing to put off after the move
         local w = sliderScroll:GetWidth()
@@ -2986,8 +2989,12 @@ function UI:CreateDashboardTab()
     -- The guide of a section left out in the setup wizard is skipped: the
     -- arrows step over it, its dot goes, and the card is blank if a slide
     -- passes it on the way.
-    local CARD_SECTION = { [6] = "ActionHub", [7] = "OxedRing" }
+    local CARD_SECTION = { [7] = "ActionHub", [8] = "OxedRing" }
     local function CardAllowed(i)
+        if i == 1 then
+            local Snowman = OxedHub.ScreenVFX and OxedHub.ScreenVFX.SnowmanCard
+            return Snowman ~= nil and Snowman:IsAllowed()
+        end
         local key = CARD_SECTION[i]
         return not key or not OxedHub.Sections or OxedHub.Sections:IsEnabled(key)
     end
@@ -3009,8 +3016,9 @@ function UI:CreateDashboardTab()
             if not idx then return end
         end
         activeCardIndex = idx
+        if snowCard.SetActive then snowCard:SetActive(idx == 1) end
 
-        if idx == 6 and UI.UpdateActionHubCardState then
+        if idx == 7 and UI.UpdateActionHubCardState then
             UI:UpdateActionHubCardState()
         end
 
@@ -3048,7 +3056,7 @@ function UI:CreateDashboardTab()
         targetScroll = (idx - 1) * innerWidth
         
         -- If sliding back to Card 2 (Character Showcase), show model immediately so it slides in nicely
-        if idx == 4 then
+        if idx == 5 then
             modelFrame:Show()
         end
 
@@ -3060,7 +3068,7 @@ function UI:CreateDashboardTab()
                     self:SetHorizontalScroll(targetScroll)
                     self:SetScript("OnUpdate", nil)
                     -- If we completed slide away from Card 2, hide the 3D model frame to prevent clipping issues
-                    if activeCardIndex ~= 4 then
+                    if activeCardIndex ~= 5 then
                         modelFrame:Hide()
                     end
                 else
@@ -3070,7 +3078,7 @@ function UI:CreateDashboardTab()
         else
             sliderScroll:SetScript("OnUpdate", nil)
             sliderScroll:SetHorizontalScroll(targetScroll)
-            if idx ~= 4 then
+            if idx ~= 5 then
                 modelFrame:Hide()
             end
         end
@@ -3103,9 +3111,20 @@ function UI:CreateDashboardTab()
         self:SetDashboardCard(activeCardIndex, false)
     end
 
-    -- Initialize Slider State
-    UI:SetDashboardCard(1, false)
+    -- Initialize Slider State: the snowman in his season, but the packs page
+    -- while a pack is missing.
+    local packsIn = type(_G[PACKS.sounds.global]) == "table" and type(_G[PACKS.animations.global]) == "table"
+    UI:SetDashboardCard(packsIn and 1 or 2, false)
     UI:RefreshDashboardCards()
+    -- Winter Veil can begin or end (or /oxdecor preview it) with the window built.
+    if OxedHub.CalendarEvents and OxedHub.CalendarEvents.Apply then
+        local winter = CardAllowed(1)
+        hooksecurefunc(OxedHub.CalendarEvents, "Apply", function()
+            if CardAllowed(1) == winter then return end
+            winter = not winter
+            UI:RefreshDashboardCards()
+        end)
+    end
     UI:UpdateDashboardSliderStats()
 
     -- Update scroll child height to fit the new showcase card

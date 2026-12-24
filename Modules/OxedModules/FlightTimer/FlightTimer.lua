@@ -224,6 +224,18 @@ local function CurrentNode()
     return nil
 end
 
+-- Seconds to the node in `slot` while the flight map is open, or nil: for
+-- Winter.lua, whose snowman is built over the flight. Works with this module
+-- off, from the times it ships with and any it has learned.
+function OxedHub.FlightTimeTo(slot)
+    local ok, seconds = pcall(function()
+        local okName, name = pcall(TaxiNodeName, slot)
+        local to = okName and SafeName(name) or nil
+        return (settings and settings.routes and KnownTime(CurrentNode(), to)) or DefaultTime(slot)
+    end)
+    return ok and type(seconds) == "number" and seconds or nil
+end
+
 -- ── The bar ─────────────────────────────────────────────────────────────────
 
 -- Every sound the player has in OxedHub. The library is shared across

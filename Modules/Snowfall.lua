@@ -24,8 +24,11 @@ OxedHub.Snowfall = Snow
 local MAX_FLAKES     = 120   -- at amount 100
 local DEFAULT_AMOUNT = 100   -- percent: full snow once switched on, until the player turns it down
 
-local DOT  = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask"   -- a soft white disc
-local STAR = "Interface\\Cooldown\\star4"                          -- a four-point glint
+-- Clumps of snow a little out of focus, and single six-armed crystals, drawn
+-- by scripts\gen-winter-textures.js.
+local ART      = "Interface\\AddOns\\OxedHub\\Media\\Textures\\VFX\\Winter\\"
+local CLUMPS   = { ART .. "flake1", ART .. "flake2" }
+local CRYSTALS = { ART .. "crystal1", ART .. "crystal2" }
 
 local layer          -- the full-screen frame, built on first use
 local pool = {}      -- every flake made so far; the first `wanted` of them fall
@@ -89,15 +92,15 @@ local function Launch(flake, anywhere)
 
     local size, speed, alpha
     if flake.star then
-        size  = 9 + math.random() * 7
+        size  = 10 + math.random() * 8
         speed = 30 + math.random() * 25
-        alpha = 0.35 + math.random() * 0.3
+        alpha = 0.5 + math.random() * 0.35
     else
         -- Bigger flakes are nearer: faster and brighter.
         local near = math.random()
-        size  = 2.5 + near * 4.5
-        speed = 22 + near * 45
-        alpha = 0.35 + near * 0.45
+        size  = 4 + near * near * 11
+        speed = 22 + near * 50
+        alpha = 0.5 + near * 0.4
     end
 
     local startY = anywhere and math.random() * h or 0
@@ -131,12 +134,11 @@ end
 
 local function NewFlake(index)
     local flake = {}
-    -- About one in six is a glint; the rest are soft dots.
+    -- About one in six is a single crystal; the rest are clumps.
     flake.star = (index % 6 == 0)
 
     local tex = layer:CreateTexture(nil, "ARTWORK")
-    tex:SetTexture(flake.star and STAR or DOT)
-    if flake.star then tex:SetBlendMode("ADD") end
+    tex:SetTexture((flake.star and CRYSTALS or CLUMPS)[math.random(2)])
     tex:SetVertexColor(0.92, 0.96, 1)
     tex:Hide()
     flake.tex = tex
@@ -146,10 +148,8 @@ local function NewFlake(index)
     flake.fall = group:CreateAnimation("Translation")
     flake.fadeIn = group:CreateAnimation("Alpha")
     flake.fadeOut = group:CreateAnimation("Alpha")
-    if flake.star then
-        flake.spin = group:CreateAnimation("Rotation")
-        if flake.spin.SetOrigin then flake.spin:SetOrigin("CENTER", 0, 0) end
-    end
+    flake.spin = group:CreateAnimation("Rotation")
+    if flake.spin.SetOrigin then flake.spin:SetOrigin("CENTER", 0, 0) end
     group:SetScript("OnFinished", function()
         if flake.on then Launch(flake) end
     end)

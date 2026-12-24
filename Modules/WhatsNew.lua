@@ -70,6 +70,15 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.5.13",
+        lines = {
+            { "NEW", "Build your own snowman! During Winter Veil the first page of the main window is his: one click, one part, and he waves when he is done. A button there puts him on your screen, on a snowdrift behind your bars.", "both" },
+            { "NEW", "The snowman dresses as the class you are playing: its hat, a scarf in its colour and its gear in his hand, with a look of its own for every class. Untick it for a top hat and a red scarf.", "both" },
+            { "NEW", "A snowman on every flight path: he is built part by part as you fly, is ready just before you land, then melts. Off until you tick it on his page or on the Winter tab of Oxed Screen VFX.", "both" },
+            { "CHANGED", "Let it snow! has new, finer snowflakes, and all of them turn as they fall.", "both" },
+        },
+    },
+    {
         version = "2.5.12",
         lines = {
             { "CHANGED", "Oxed Screen VFX: a new level is a real event. Light gathers over your head and the level's number slams into a golden seal. Every tenth level adds fireworks, the last one a wreath too.", "both" },

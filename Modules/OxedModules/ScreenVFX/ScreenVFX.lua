@@ -17,6 +17,8 @@
 --     New Year (Milestones.lua).
 --   * Triumphs: how a new level, a key in time and good loot look
 --     (Triumphs.lua).
+--   * Winter: a snowman on a snowdrift for Winter Veil, and one built while you
+--     fly (Winter.lua); his page on the main window (SnowmanCard.lua).
 --
 -- Nothing runs between gains. A crystal or coin is a frame of plain colour
 -- triangles (corners placed with SetVertexOffset, set once when it is made)
@@ -78,6 +80,18 @@ local DEFAULTS = {
     pvpKill = true,
     round   = true,      -- round numbers of gold, kills and mounts
     newYear = true,      -- midnight on December 31
+    -- Winter.lua:
+    winter  = "off",     -- "off", "event" (Winter Veil) or "always"; off until chosen
+    winterMan = true,    -- the snowman
+    winterDrift = true,  -- the snowdrift along the foot of the screen
+    winterFlakes = true, -- snowflakes instead of the plain crystals
+    winterFight = true,  -- gone during a fight
+    winterClass = true,  -- he wears the hat, colour and weapon of the class played
+    winterFlight = false, -- one built over every flight; off until chosen
+    winterAlone = false, -- put on the screen from the main window's winter page
+    winterPage = false,  -- that page switched something on with the module off
+    winterX = 84,        -- where he stands, percent of the screen's width
+    winterSize = 100,
 }
 
 local settings
@@ -592,6 +606,8 @@ end
 local function StyleShape(section)
     local style = Of(section, "Style")
     if style == "mix" then return STYLES[random(#STYLES)] end
+    -- In winter the plain crystals are snowflakes; a look the player chose stays.
+    if style == "gem" and OxedHub.ScreenVFX.Winter and OxedHub.ScreenVFX.Winter:Flakes() then return "snow" end
     return SHAPES[style] and style or (section == "money" and "coin" or "gem")
 end
 
@@ -805,6 +821,12 @@ local function RefreshSpiders()
     end)
 end
 
+local function RefreshWinter()
+    C_Timer.After(0, function()
+        if OxedHub.ScreenVFX.Winter then OxedHub.ScreenVFX.Winter:Refresh() end
+    end)
+end
+
 local function Start()
     Remember()
     events:RegisterEvent("PLAYER_XP_UPDATE")
@@ -824,6 +846,7 @@ local function Start()
         if lastMoney then OxedHub.ScreenVFX.Milestones:OnMoney(lastMoney) end
     end
     RefreshSpiders()
+    RefreshWinter()
 end
 
 local function Stop()
@@ -831,22 +854,34 @@ local function Stop()
     if OxedHub.ScreenVFX.Moments then OxedHub.ScreenVFX.Moments:Stop() end
     if OxedHub.ScreenVFX.Combo then OxedHub.ScreenVFX.Combo:Stop() end
     if OxedHub.ScreenVFX.Milestones then OxedHub.ScreenVFX.Milestones:Stop() end
+    if OxedHub.ScreenVFX.Winter then OxedHub.ScreenVFX.Winter:ModuleOff() end
     RefreshSpiders()
+    RefreshWinter()
 end
 
 -- ── Trying it out ───────────────────────────────────────────────────────────
 
 -- /oxvfx [xp | quest | honor | rep | level | gold | rich | death | loot |
 -- mount | spend | achievement | done | craft | boss | key | combo |
--- revive | rank | pvp | round | newyear]: a burst
--- (or the death swarm) now, module on or off. /oxspiders lets the spiders
+-- revive | rank | pvp | round | newyear | snowman | flight]: a burst
+-- (or the death swarm) now, module on or off. "snowman mage" dresses him for
+-- that class. /oxspiders lets the spiders
 -- out until it is typed again.
 local function Test(what)
-    what = (what or ""):lower():match("^%s*(%S*)") or ""
+    local rest
+    what, rest = (what or ""):lower():match("^%s*(%S*)%s*(.*)")
     local M = OxedHub.ScreenVFX.Moments
     if M and M:Test(what) then return end
     local Mile = OxedHub.ScreenVFX.Milestones
     if Mile and Mile:Test(what) then return end
+    if what == "snowman" then
+        if OxedHub.ScreenVFX.Winter then OxedHub.ScreenVFX.Winter:Test(rest) end
+        return
+    end
+    if what == "flight" then
+        if OxedHub.ScreenVFX.Winter then OxedHub.ScreenVFX.Winter:TestFlight() end
+        return
+    end
     if what == "combo" then
         if OxedHub.ScreenVFX.Combo then OxedHub.ScreenVFX.Combo:Test() end
         return
@@ -898,6 +933,8 @@ local TABS = {
       intro = "Kills in a row count up beside you, and the crystals grow with them." },
     { key = "moments", name = "Moments",
       intro = "Small celebrations for the good moments. Each has its own switch." },
+    { key = "winter",  name = "Winter",
+      intro = "A snowman at the foot of the screen, built before your eyes, and snow around him." },
     { key = "spiders", name = "Spiders",
       intro = "|cffff9a3cIn development.|r Colourful spiders dashing across the screen." },
 }
@@ -1155,6 +1192,48 @@ local BUILD = {
         Buttons(right, { Try("New Year", "newyear") })
         right:AddNote("The game can hide loot messages from addons during a fight or in an instance. Such an item shows nothing.")
     end,
+    winter = function(left, right)
+        local function Place()
+            if OxedHub.ScreenVFX.Winter then OxedHub.ScreenVFX.Winter:Place() end
+        end
+        left:Heading("Winter")
+        left:AddChoice(settings, "winter", "Show winter", {
+            { value = "off",    text = "Off" },
+            { value = "event",  text = "During Winter Veil" },
+            { value = "always", text = "Always" },
+        }, RefreshWinter)
+        left:AddCheckbox(settings, "winterMan", "A snowman",
+            "Three balls of snow drop into place, then come the arms, the scarf and the hat. Now and then he waves, tilts his head or lifts his hat. When his time is over he melts.",
+            RefreshWinter)
+        left:AddCheckbox(settings, "winterDrift", "A snowdrift along the foot of the screen", nil, RefreshWinter)
+        left:AddCheckbox(settings, "winterFlakes", "Snowflakes instead of crystals",
+            "For experience, honor and reputation. A look you chose yourself stays.")
+        left:AddCheckbox(settings, "winterFight", "Hide in a fight", nil, RefreshWinter)
+        left:Heading("On a flight path")
+        left:AddCheckbox(settings, "winterFlight", "Build a snowman while you fly",
+            "Part by part over the whole flight, ready just before you land; then he melts. All year round.", RefreshWinter)
+        left:Heading("The snowman")
+        left:AddCheckbox(settings, "winterClass", "Dress him as the class I am playing",
+            "The hat and the weapon of your class, and a scarf in its colour. Off: a top hat and a red scarf.", RefreshWinter)
+        left:AddSlider(settings, "winterX", "Left to right", 5, 95, 1, "%s: %d%%", Place)
+        left:AddSlider(settings, "winterSize", "Size", 50, 200, 5, "%s: %d%%", Place)
+
+        right:Heading("Try it")
+        Buttons(right, {
+            { text = "Build a snowman", width = 160, onClick = function() Test("snowman") end },
+            { text = "A flight", width = 120, onClick = function() Test("flight") end },
+        })
+        right:AddNote("/oxvfx snowman does the same: he stays for 25 seconds, then melts.")
+        right:AddNote("/oxvfx snowman mage shows him dressed as a mage; any class works.")
+        right:AddNote("/oxvfx flight shows a flight of 20 seconds without leaving the ground.")
+        right:AddNote("Everything here is behind your bars and windows and takes no clicks. At night, by the realm's time, he is darker.")
+        right:Heading("Falling snow")
+        Buttons(right, { { text = "Let it snow!", width = 160, onClick = function()
+            local Snow = OxedHub.Snowfall
+            if Snow then Snow:SetEnabled(not Snow:IsEnabled()) end
+        end } })
+        right:AddNote("Turns the snowfall over the screen on and off, the same as Let it snow! on the main page. It falls only during Winter Veil.")
+    end,
     spiders = function(left, right)
         left:Heading("Spiders")
         left:AddCheckbox(settings, "spidersOff", "Turn all spiders off",
@@ -1255,14 +1334,14 @@ loginFrame:SetScript("OnEvent", function(self)
     OxedHub.ModuleAPI:Register({
         id       = "screenvfx",
         name     = "Oxed Screen VFX",
-        version  = "1.5.0",
+        version  = "1.6.0",
         author   = "Oxed",
         category = "character",
         added    = 20261218,
-        updated  = 20261223,
+        updated  = 20261224,
         keywords = { "xp", "experience", "honor", "reputation", "level", "gold", "coins", "money",
                      "spiders", "halloween", "bubbles", "crystals", "effect", "fun",
-                     "loot", "mount", "achievement", "confetti", "fireworks", "combo", "kills", "pvp", "new year", "resurrection", "boss", "quest", "profession" },
+                     "loot", "mount", "achievement", "confetti", "fireworks", "combo", "kills", "pvp", "new year", "winter", "snowman", "snow", "flight", "resurrection", "boss", "quest", "profession" },
         desc     = "Crystals for XP, coins for gold flying into your bags, spiders on screen. Just for fun.",
         icon     = "Interface\\Icons\\INV_Misc_Gem_Amethyst_02",
         defaults = DEFAULTS,

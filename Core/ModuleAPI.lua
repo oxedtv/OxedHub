@@ -930,6 +930,7 @@ local SHARE_TABLES = {
 local SHARE_NEVER = {
     enabled = true, playerSet = true, defaultOffSeen = true, minimap = true,
     manualName = true,   -- a character's name, in Smart Misdirect
+    winterAlone = true, winterPage = true,   -- on with Screen VFX off: its owner's click only
 }
 
 local MAX_SHARE_DEPTH = 10
