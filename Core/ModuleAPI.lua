@@ -910,18 +910,33 @@ local SHARE_TABLES = {
     attributes = { statTargets = true, hudStats = true },
     autoqueue = { roles = true, eyePoint = true, queuePoint = true },
     bosstimers = { abilities = true, colours = true },
-    bufficons = { spells = true },
-    buffreminder = { customBuffs = true, customItems = true, keepStock = true },
+    -- pick is what the search box holds; spells is worked out from it again.
+    bufficons = { spells = true, pick = true },
+    buffreminder = { customBuffs = true, customItems = true, keepStock = true,
+        demons_raid = true, demons_dungeon = true, demons_pvp = true, demons_openWorld = true },
     chatfilter = { filters = true },
+    cooldownpulse = { ignore = true },
+    craftprofit = { scanProfs = true },
     currencies = { goals = true, tracked = true },
+    currencytransfer = { currencies = true },
     cursor = { themeSettings = true },
     framemover = { positions = true, scales = true },
     goldwq = { ui = true, disabledCaches = true },
+    -- Never its `hidden`: those are players' names.
+    groupfinder = { picks = true, presets = true, hiddenClasses = true,
+        hiddenStyles = true, postChannels = true },
+    hunterpets = { wish = true },
+    levelingfinds = { wish = true, planClasses = true },
     memedon = { keywords = true, keywordConfig = true, spellTriggers = true,
         spellConfig = true, messageExclusions = true },
-    minimapbuttons = { ignore = true, include = true },
+    minimapbuttons = { ignore = true, include = true, position = true },
+    mythicjourney = { planAvoid = true },
     playerframe = { offsets = true },
+    qualityoflife = { trColours = true },
+    soundmuter = { custom = true },
+    talentreminder = { choices = true },
     teleports = { hidden = true },
+    trainingreminder = { ignored = true },
     unitframes = { offsets = true },
     wqachievements = { skipZones = true },
 }
@@ -929,7 +944,10 @@ local SHARE_TABLES = {
 -- Whether a module runs is the player's own choice, never an import's.
 local SHARE_NEVER = {
     enabled = true, playerSet = true, defaultOffSeen = true, minimap = true,
-    manualName = true,   -- a character's name, in Smart Misdirect
+    manualName = true, manualRealm = true,       -- a character's name, in Smart Misdirect
+    soulstoneTarget = true, ssTarget = true,     -- and in Buff Reminder and Quality of Life
+    settingsMoved = true, migratedFromTrigger = true,   -- done once per account
+    resetAt = true,      -- when Gold World Quests' own week ends
     winterAlone = true, winterPage = true,   -- on with Screen VFX off: its owner's click only
 }
 
@@ -1165,6 +1183,23 @@ function ModuleAPI:ApplyAllSharedSettings(payload)
         undo.favorites = newStars
     end
 
+    -- With a pick from the setup wizard the Modules page lists only the picked
+    -- ones, so a module this import switched on or starred joins the pick:
+    -- otherwise it would run, or be a favourite, out of sight.
+    local picks = PickStore()
+    if picks then
+        undo.picked = {}
+        for id, mod in pairs(self.modules) do
+            local key = FavoriteKey(mod)
+            local on = type(payload.enabled) == "table" and payload.enabled[id] == true
+            local starred = type(payload.favorites) == "table" and payload.favorites[key] == true
+            if (on or starred) and not picks[key] then
+                picks[key] = true
+                undo.picked[#undo.picked + 1] = key
+            end
+        end
+    end
+
     OxedHubDB.moduleImportAll = undo
     self:RefreshModulesTab()
     return true, #undo.ids, skipped
@@ -1189,6 +1224,10 @@ function ModuleAPI:UndoAllSharedImport()
     local store = OxedHubDB.globalSettings and OxedHubDB.globalSettings.moduleFavorites
     if type(store) == "table" then
         for _, key in ipairs(undo.favorites or {}) do store[key] = nil end
+    end
+    local picks = PickStore()
+    if picks then
+        for _, key in ipairs(undo.picked or {}) do picks[key] = nil end
     end
     OxedHubDB.moduleImportAll = nil
     self:RefreshModulesTab()
@@ -1618,14 +1657,50 @@ local function UnseenState(mod, seen)
     return nil
 end
 
+-- Left out of the player's pick, so not on the page. One that is new since the
+-- pick was made stays unseen until the wizard's list has shown it (SeenInWizard):
+-- the page cannot show it, so opening the page must not call it seen. What
+-- changed in a module the player left out is nothing to announce.
+local function LeftOut(mod)
+    return not ModuleAPI:IsModulePicked(mod.id)
+end
+
 function ModuleAPI:CountFresh()
     local seen = SeenTable()
     if not seen then return 0 end
     local count = 0
     for _, mod in pairs(self.modules) do
-        if mod.id and UnseenState(mod, seen) then count = count + 1 end
+        local state = mod.id and UnseenState(mod, seen)
+        if state and (state == "new" or not LeftOut(mod)) then count = count + 1 end
     end
     return count
+end
+
+-- Whether to tag a module NEW in the wizard's list.
+function ModuleAPI:IsNewModule(mod)
+    if not (mod and mod.id) then return false end
+    if sessionFresh[mod.id] then return sessionFresh[mod.id] == "new" end
+    local seen = SeenTable()
+    return seen ~= nil and UnseenState(mod, seen) == "new"
+end
+
+-- New modules that only the wizard's list can show.
+function ModuleAPI:CountNewLeftOut()
+    local seen = SeenTable()
+    if not seen or not self:HasModulePicks() then return 0 end
+    local count = 0
+    for _, mod in pairs(self.modules) do
+        if mod.id and LeftOut(mod) and UnseenState(mod, seen) == "new" then count = count + 1 end
+    end
+    return count
+end
+
+-- "Add modules" on the page says how many new ones wait behind it.
+function ModuleAPI:UpdateAddButton()
+    local button = OxedHub.UI and OxedHub.UI.addModulesBtn
+    if not button then return end
+    local count = self:CountNewLeftOut()
+    button:SetText(L["Add modules"] .. (count > 0 and (" |cff40ff40+" .. count .. "|r") or ""))
 end
 
 -- "new", "updated" or nil, for the tags: what was unseen when the page was
@@ -1652,11 +1727,32 @@ function ModuleAPI:BeginVisit()
     for _, mod in pairs(self.modules) do
         if mod.id then
             local state = UnseenState(mod, seen)
-            if state then sessionFresh[mod.id] = state end
-            seen[mod.id] = math.max(tonumber(mod.updated) or 0, tonumber(mod.added) or 0)
+            if not (state == "new" and LeftOut(mod)) then
+                if state then sessionFresh[mod.id] = state end
+                seen[mod.id] = math.max(tonumber(mod.updated) or 0, tonumber(mod.added) or 0)
+            end
         end
     end
     self:UpdateNavBadge()
+    self:UpdateAddButton()
+end
+
+-- The wizard's list is open, or its choice was just saved: the modules outside
+-- the pick have been offered. Tags stay until the next reload, as on the page.
+function ModuleAPI:SeenInWizard()
+    local seen = SeenTable()
+    if not seen then return end
+    for _, mod in pairs(self.modules) do
+        if mod.id and LeftOut(mod) then
+            local state = UnseenState(mod, seen)
+            if state then
+                sessionFresh[mod.id] = state
+                seen[mod.id] = math.max(tonumber(mod.updated) or 0, tonumber(mod.added) or 0)
+            end
+        end
+    end
+    self:UpdateNavBadge()
+    self:UpdateAddButton()
 end
 
 -- Called by the sidebar for its Modules button.

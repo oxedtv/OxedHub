@@ -55,6 +55,10 @@ local function InitDB()
             autoScan      = true,
         }
     end
+    -- The settings live with the module's own (moved at login, below), so that
+    -- sharing modules carries them.
+    local own = OxedHubDB.modules and OxedHubDB.modules.shattersight
+    if type(own) == "table" and own.settingsMoved then db.settings = own end
     if db.settings.autoScan == nil then db.settings.autoScan = true end
     if db.settings.scanEvery == nil then db.settings.scanEvery = 20 end  -- minutes
     if db.settings.showTooltip == nil then db.settings.showTooltip = true end
@@ -451,6 +455,11 @@ end
 local MODULE_DEFAULTS = {
     enabled       = false,  -- off until the player switches it on (see ModuleAPI:Register)
     minimapButton = true,
+    showTooltip   = true,
+    showBreakdown = true,
+    showSource    = false,
+    autoScan      = true,
+    scanEvery     = 20,     -- minutes
 }
 
 local moduleSettings
@@ -526,10 +535,22 @@ loginFrame:SetScript("OnEvent", function(self)
         config = {}
         OxedHubDB.modules.shattersight = config
     end
+    -- What the player chose before these settings moved in here. Once only, and
+    -- before the defaults, which would take their places.
+    if not config.settingsMoved then
+        local old = type(OxedHubDB.shattersight) == "table" and OxedHubDB.shattersight.settings
+        if type(old) == "table" and old ~= config then
+            for _, key in ipairs({ "showTooltip", "showBreakdown", "showSource", "autoScan", "scanEvery" }) do
+                if old[key] ~= nil then config[key] = old[key] end
+            end
+        end
+        config.settingsMoved = true
+    end
     for key, value in pairs(MODULE_DEFAULTS) do
         if config[key] == nil then config[key] = value end
     end
     moduleSettings = config
+    if SS.db then SS.db.settings = config end
 
     -- The old "Disenchant Insight" trigger is gone. Remove saved copies;
     -- a player who had one switched on keeps the module on.

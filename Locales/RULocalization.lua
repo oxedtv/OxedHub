@@ -821,7 +821,7 @@ L["ANIM_PLAY"] = "Запуск"
 L["ANIM_STOP"] = "Стоп"
 L["ANIM_SAVE"] = "Сохранить анимацию"
 
-L["RELEASE_TITLE"] = "Релиз 2.5.13"
+L["RELEASE_TITLE"] = "Релиз 2.5.14"
 L["RELEASE_SUBTITLE"] = "Что нового в этом обновлении"
 L["ANIM_CUSTOM_TITLE"] = "Собственные анимации"
 L["ANIM_CUSTOM_DESC"] = "Управляйте своей библиотекой анимаций здесь. Используйте кнопку Добавить анимацию для настройки кастомных спрайт-листов."
@@ -7536,6 +7536,14 @@ L["Character"] = "Персонаж"
 L["Interface"] = "Интерфейс"
 L["No modules here. Choose \"All modules\" above to see the rest."] = "Здесь пусто. Выберите сверху «Все модули», чтобы увидеть остальные."
 
+-- 2.5.14
+L["Share all modules now carries which modules are on or off from the start; untick the box to leave that out. A module that arrives switched on or starred always gets its card on the Modules page, and Undo import takes it all back."] = "«Поделиться всеми» теперь сразу передаёт, какие модули включены, а какие нет; снимите галочку, если это не нужно. Модуль, который пришёл включённым или в избранном, всегда виден на странице модулей, а «Отменить импорт» возвращает всё как было."
+L["Setup wizard: modules added since you made your pick have a heading of their own at the top of the list and a NEW tag. The Add modules button on the Modules page says how many are waiting."] = "Мастер настройки: модули, которые появились после вашего выбора, стоят вверху списка под своим заголовком и с меткой «НОВОЕ». Кнопка «Добавить модули» на странице модулей показывает, сколько их."
+L["Sharing a module left out some of its lists, such as the spells ignored in Cooldown Pulse, your own sounds in Sound Muter, the chosen buffs in Buff Tracker, the loadouts in Talent Reminder and every setting of Disenchant Info. They travel now."] = "При отправке настроек модуля терялась часть его списков: игнорируемые заклинания Cooldown Pulse, свои звуки Sound Muter, выбранные баффы Buff Tracker, наборы талантов Talent Reminder и все настройки Disenchant Info. Теперь они передаются."
+L["A shared string could hold the name of the player you had chosen for your soulstone, or a realm typed into Smart Misdirect. Neither is ever included now."] = "В строку для отправки могло попасть имя игрока, которого вы выбрали для камня души, или игровой мир из Smart Misdirect. Теперь они туда не попадают."
+L["•  Share all modules: on/off, stars and every list."] = "•  Поделиться всеми: вкл/выкл, избранное и списки."
+L["•  Setup wizard: new modules come first, tagged NEW."] = "•  Мастер настройки: новые модули стоят первыми."
+
 -- 2.5.13
 L["Build your own snowman! During Winter Veil the first page of the main window is his: one click, one part, and he waves when he is done. A button there puts him on your screen, on a snowdrift behind your bars."] = "Слепите своего снеговика! Пока идёт Зимний Покров, первая страница главного окна отдана ему: один щелчок, одна деталь, а готовый он вам помашет. Кнопка там же ставит его на экран, на сугроб позади панелей."
 L["The snowman dresses as the class you are playing: its hat, a scarf in its colour and its gear in his hand, with a look of its own for every class. Untick it for a top hat and a red scarf."] = "Снеговик одевается как класс, на котором вы играете: его головной убор, шарф в его цвет и его снаряжение в руке, свой наряд для каждого класса. Снимите галочку, и вернутся цилиндр и красный шарф."
@@ -7556,3 +7564,7 @@ L["Modules page: a new list beside the sort shows only the modules that are swit
 L["•  Modules page: sections, and a filter for on, off, new."] = "•  Страница модулей: разделы и фильтр по состоянию."
 L["•  Screen VFX: wings, a golden wreath, new fireworks."] = "•  Screen VFX: крылья, золотой венок и новые салюты."
 L["•  Fixed: Auto Confirm got in the way of new enchants."] = "•  Исправлено: Auto Confirm мешал заменять чары."
+
+-- Setup wizard: modules that came after the pick
+L["New modules"] = "Новые модули"
+L["New modules in the list: %d"] = "Новых модулей в списке: %d"

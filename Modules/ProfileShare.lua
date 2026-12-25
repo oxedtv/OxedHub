@@ -475,6 +475,9 @@ function Share:ShowModuleShare(mod)
         local enabledCheck = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
         enabledCheck:SetSize(24, 24)
         enabledCheck:SetPoint("BOTTOMLEFT", 14, 16)
+        -- Ticked to begin with: a copy of every module that leaves them all
+        -- switched off is not what anybody expects. The import lists each switch.
+        enabledCheck:SetChecked(true)
         local enabledText = enabledCheck:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         enabledText:SetPoint("LEFT", enabledCheck, "RIGHT", 2, 0)
         enabledText:SetText(L["Include on/off"])

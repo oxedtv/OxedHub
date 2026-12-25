@@ -447,8 +447,17 @@ A new list worth sharing must be added there; never list anything naming players
 
 "Share all modules" on the Modules page opens the same window with no module and
 uses scope `modules`: the same filter per module, no chat button. On/off travels
-only if the exporter ticks it, and the confirmation lists every module it switches.
+unless the exporter unticks it, and the confirmation lists every module it switches.
 Favourites travel with it too, and an import only adds stars, never removes one.
+A module the import switches on or stars also joins the player's wizard pick, or it
+would run without a card. A plain value holding a player's name goes in `SHARE_NEVER`.
+Only `OxedHubDB.modules.<id>` is shared: a module keeping its settings anywhere else
+(MythicLooter does) shares nothing but its on/off.
+
+New modules and the wizard's pick: once a player has picked, the Modules page lists
+only the pick, so a module added later is announced by the wizard's list instead
+(`CountNewLeftOut`, `SeenInWizard` in `Core\ModuleAPI.lua`; "New modules" heading in
+`UI\Wizard.lua`). Opening the page must not mark such a module seen.
 
 ## Two clients, one folder
 

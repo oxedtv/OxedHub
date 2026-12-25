@@ -1644,12 +1644,12 @@ function UI:CreateDashboardTab()
     end)
 
     -- ───────────────────────────────────────────────────────────────
-    -- CARD 1: RELEASE NOTES (RELEASE 2.5.13)
+    -- CARD 1: RELEASE NOTES (RELEASE 2.5.14)
     -- ───────────────────────────────────────────────────────────────
     local relTitle = card1:CreateFontString(nil, "OVERLAY", "QuestFont_Shadow_Huge")
     relTitle:SetPoint("TOP", card1, "TOP", 0, -12)
     relTitle:SetTextColor(1, 0.82, 0, 1)
-    relTitle:SetText(L["RELEASE_TITLE"] or "Release 2.5.13")
+    relTitle:SetText(L["RELEASE_TITLE"] or "Release 2.5.14")
     local rName, rHeight, rFlags = relTitle:GetFont()
     if rName then relTitle:SetFont(OxedHub:GetFont(rName), rHeight * 1.1, rFlags) end
 
@@ -1731,9 +1731,9 @@ function UI:CreateDashboardTab()
     -- describing features that shipped many versions ago -- so an update
     -- looked like nothing had changed. Keep it to what is actually new.
     local relLines = {
+        L["•  Share all modules: on/off, stars and every list."],
+        L["•  Setup wizard: new modules come first, tagged NEW."],
         L["•  Build your own snowman, dressed as your class."],
-        L["•  A snowman grows while you fly, ready when you land."],
-        L["•  Screen VFX: grander new levels, keys and legendaries."],
         L["•  Sounds and animations live in their own two packs."],
         L["•  Grab either pack from CurseForge:"],
     }
@@ -4319,6 +4319,11 @@ function UI:CreateModulesTab()
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:SetText(L["Add modules"])
         GameTooltip:AddLine(L["This page lists only the modules you picked. Open the full list to add or remove some."], 1, 1, 1, true)
+        local API = OxedHub.ModuleAPI
+        local count = API and API.CountNewLeftOut and API:CountNewLeftOut() or 0
+        if count > 0 then
+            GameTooltip:AddLine(string.format(L["New modules in the list: %d"], count), 0.25, 1, 0.25, true)
+        end
         GameTooltip:Show()
     end)
     addModules:SetScript("OnLeave", function() GameTooltip:Hide() end)

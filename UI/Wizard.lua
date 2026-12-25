@@ -333,7 +333,7 @@ end
 
 -- ── Module rows ─────────────────────────────────────────────────────────────
 
-local function CreateModuleRow(parent, mod)
+local function CreateModuleRow(parent, mod, isNew)
     local row = CreateFrame("Button", nil, parent, "BackdropTemplate")
     row:SetSize(ROW_W, ROW_H)
     row.isRow = true
@@ -355,6 +355,13 @@ local function CreateModuleRow(parent, mod)
     row.title:SetJustifyH("LEFT")
     row.title:SetWordWrap(false)
     row.title:SetText(mod.name or mod.id)
+
+    if isNew then
+        local tag = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        tag:SetPoint("TOPRIGHT", row, "TOPRIGHT", -12, -11)
+        tag:SetText("|cff40ff40" .. L["NEW"] .. "|r")
+        row.title:SetWidth(ROW_TEXT_W - tag:GetStringWidth() - 8)
+    end
 
     -- Width and height both set: a description longer than three lines is cut
     -- off inside the row instead of running into the one below.
@@ -484,16 +491,33 @@ local function BuildModuleRows(page)
     if not API or not API.modules then return end
     moduleRowsBuilt = true
 
+    -- New modules carry a tag, except for a new player, to whom all are new.
+    -- For a player who made a pick before, the ones that came since are the
+    -- reason to be here, so they get a heading of their own at the top.
+    local gs = type(OxedHubDB) == "table" and OxedHubDB.globalSettings
+    local newPlayer = type(gs) == "table" and gs.wizardNewPlayer
+    local hasPicks = API.HasModulePicks and API:HasModulePicks()
+    local isNew = {}
+
     local byCategory = {}
     for _, mod in ipairs(ListedModules()) do
         local key = API.CategoryOf and API:CategoryOf(mod) or "quests"
+        if not newPlayer and API.IsNewModule and API:IsNewModule(mod) then
+            isNew[mod.id] = true
+            if hasPicks and not API:IsModulePicked(mod.id) then key = "new" end
+        end
         byCategory[key] = byCategory[key] or {}
         table.insert(byCategory[key], mod)
     end
 
+    local categories = { { key = "new", label = "New modules" } }
+    for _, category in ipairs(API.CATEGORIES or {}) do
+        categories[#categories + 1] = category
+    end
+
     page.rows = {}
     page.groups = {}
-    for _, category in ipairs(API.CATEGORIES or {}) do
+    for _, category in ipairs(categories) do
         local list = byCategory[category.key]
         if list and #list > 0 then
             SortByName(list)
@@ -530,7 +554,7 @@ local function BuildModuleRows(page)
             group.all = all
 
             for _, mod in ipairs(list) do
-                local row = CreateModuleRow(page.child, mod)
+                local row = CreateModuleRow(page.child, mod, isNew[mod.id])
                 group.rows[#group.rows + 1] = row
                 page.rows[#page.rows + 1] = row
             end
@@ -1063,6 +1087,9 @@ function Wizard:Refresh()
     elseif name == "modules" then
         local page = frame.pages.modules
         BuildModuleRows(page)
+        -- After the rows, which are tagged by what was still unseen.
+        local API = OxedHub.ModuleAPI
+        if API and API.SeenInWizard then API:SeenInWizard() end
         for _, row in ipairs(page.rows or {}) do
             PaintBox(row, moduleChoice[row.id] == true)
         end
@@ -1222,6 +1249,8 @@ local function ApplyModuleChoice()
     if API.SetModulePicks then
         API:SetModulePicks(moduleChoice)
     end
+    -- What was left out just now was left out knowingly: not news any more.
+    if API.SeenInWizard then API:SeenInWizard() end
     if API.RefreshModulesTab then
         pcall(API.RefreshModulesTab, API)
     end

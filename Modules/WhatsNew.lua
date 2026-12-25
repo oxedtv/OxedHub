@@ -70,6 +70,15 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.5.14",
+        lines = {
+            { "CHANGED", "Share all modules now carries which modules are on or off from the start; untick the box to leave that out. A module that arrives switched on or starred always gets its card on the Modules page, and Undo import takes it all back.", "both" },
+            { "NEW", "Setup wizard: modules added since you made your pick have a heading of their own at the top of the list and a NEW tag. The Add modules button on the Modules page says how many are waiting.", "both" },
+            { "FIXED", "Sharing a module left out some of its lists, such as the spells ignored in Cooldown Pulse, your own sounds in Sound Muter, the chosen buffs in Buff Tracker, the loadouts in Talent Reminder and every setting of Disenchant Info. They travel now.", "both" },
+            { "FIXED", "A shared string could hold the name of the player you had chosen for your soulstone, or a realm typed into Smart Misdirect. Neither is ever included now.", "both" },
+        },
+    },
+    {
         version = "2.5.13",
         lines = {
             { "NEW", "Build your own snowman! During Winter Veil the first page of the main window is his: one click, one part, and he waves when he is done. A button there puts him on your screen, on a snowdrift behind your bars.", "both" },

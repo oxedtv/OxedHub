@@ -1326,6 +1326,14 @@ L["Oxed Screen VFX, new moments: a pillar of light when you come back to life, a
 L["Oxed Screen VFX: New Year fireworks at midnight on December 31, by your computer's clock."] = "Oxed Screen VFX: fuegos artificiales de Año Nuevo a medianoche del 31 de diciembre, según el reloj de tu ordenador."
 L["•  Back to life, new ranks, round numbers, New Year."] = "•  Revivir, nuevos rangos, números redondos y Año Nuevo."
 
+-- 2.5.14
+L["Share all modules now carries which modules are on or off from the start; untick the box to leave that out. A module that arrives switched on or starred always gets its card on the Modules page, and Undo import takes it all back."] = "Compartir todos los módulos ahora incluye desde el principio cuáles están activados; desmarca la casilla para no incluirlo. Un módulo que llega activado o como favorito siempre aparece en la página de módulos, y al deshacer la importación todo vuelve a como estaba."
+L["Setup wizard: modules added since you made your pick have a heading of their own at the top of the list and a NEW tag. The Add modules button on the Modules page says how many are waiting."] = "Asistente de configuración: los módulos añadidos desde tu elección tienen su propio apartado al principio de la lista y una etiqueta de nuevo. El botón para añadir módulos de la página de módulos indica cuántos hay."
+L["Sharing a module left out some of its lists, such as the spells ignored in Cooldown Pulse, your own sounds in Sound Muter, the chosen buffs in Buff Tracker, the loadouts in Talent Reminder and every setting of Disenchant Info. They travel now."] = "Al compartir un módulo se perdían algunas de sus listas: los hechizos ignorados en Cooldown Pulse, tus sonidos en Sound Muter, los beneficios elegidos en Buff Tracker, las configuraciones de Talent Reminder y todos los ajustes de Disenchant Info. Ahora se incluyen."
+L["A shared string could hold the name of the player you had chosen for your soulstone, or a realm typed into Smart Misdirect. Neither is ever included now."] = "Una cadena compartida podía llevar el nombre del jugador elegido para tu piedra de alma, o un reino escrito en Smart Misdirect. Ya no se incluyen nunca."
+L["•  Share all modules: on/off, stars and every list."] = "•  Compartir módulos: activados, favoritos y listas."
+L["•  Setup wizard: new modules come first, tagged NEW."] = "•  Asistente: los módulos nuevos aparecen primero."
+
 -- 2.5.13
 L["Build your own snowman! During Winter Veil the first page of the main window is his: one click, one part, and he waves when he is done. A button there puts him on your screen, on a snowdrift behind your bars."] = "¡Haz tu propio muñeco de nieve! Durante el Festival de Invierno la primera página de la ventana principal es suya: un clic, una parte, y al terminar te saluda. Un botón lo pone en tu pantalla, sobre un manto de nieve detrás de tus barras."
 L["The snowman dresses as the class you are playing: its hat, a scarf in its colour and its gear in his hand, with a look of its own for every class. Untick it for a top hat and a red scarf."] = "El muñeco de nieve se viste como la clase que juegas: su sombrero, una bufanda de su color y su equipo en la mano, con un aspecto propio para cada clase. Desmárcalo para un sombrero de copa y una bufanda roja."
@@ -1362,3 +1370,7 @@ L["Collapse all"] = "Plegar todo"
 L["Expand all"] = "Desplegar todo"
 L["No modules here. Choose \"All modules\" above to see the rest."] = "Aquí no hay módulos. Elige «Todos los módulos» arriba para ver el resto."
 L["Auto Confirm no longer stops you putting a new enchant over an old one, on a ring for example. The game does not let addons accept that popup, so it now waits for your click."] = "Auto Confirm ya no impide poner un encantamiento nuevo sobre otro, por ejemplo en un anillo. El juego no deja que los addons acepten esa ventana, así que ahora espera tu clic."
+
+-- Setup wizard: modules that came after the pick
+L["New modules"] = "Módulos nuevos"
+L["New modules in the list: %d"] = "Módulos nuevos en la lista: %d"
