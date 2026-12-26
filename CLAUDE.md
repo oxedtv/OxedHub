@@ -169,6 +169,16 @@ always just left of the gear at TOPRIGHT: keep that 50px free, and call
 An options window (title bar and close X) gets a small logo inside, just
 under the X: keep the right-most 40px of its first rows free.
 
+### Friends list rows and saved chat
+
+- Decorating the friends list (`FriendsDecor.lua`) hooks
+  `FriendsFrame_UpdateFriendButton` and changes only the row's texts. Never call
+  `FriendsList_Update` from OxedHub: the rows carry invite and summon buttons.
+- Copy Chat puts saved lines back with `BackFillMessage`, so they land above the
+  login messages and skip the chat filters. `|K...|k` Battle.net names die with
+  the session: never save a line holding one. The saved lines are private and
+  must never be listed in `SHARE_TABLES`.
+
 ### Never put a table in a module's DEFAULTS
 
 `ModuleAPI` copies defaults key by key. A table value is copied **by

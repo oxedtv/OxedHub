@@ -10,6 +10,9 @@
 -- Colour codes, textures and links are stripped in the copy: pasting
 -- "|cff00ff00|Hitem:..." outside the game is not what anyone wants. The
 -- original is left untouched in the chat window.
+--
+-- It can also keep the chat across a reload or logout (see "Keeping the chat"),
+-- off until the player ticks it.
 -- ============================================================================
 
 local addonName, OxedHub = ...
@@ -29,6 +32,12 @@ local DEFAULTS = {
     buttonX     = -2,
     buttonY     = 2,
     buttonUnlocked = false, -- while on, the button can be dragged
+    keepHistory     = false, -- the last lines come back after a reload or login
+    historyLines    = 100,   -- how many lines of each window
+    historyWhispers = false, -- whispers too: they end up in the saved file as plain text
+    historyDim      = true,  -- old lines a little darker
+    -- history (character -> window -> lines) is a table, made in BindSettings.
+    -- It is what people said: never list it in shareTables.
 }
 
 local settings          -- OxedHubDB.modules.copychat, bound at login
@@ -515,6 +524,173 @@ local function CopyCurrent(index)
     ShowText(frame, TabTitle(frame:GetID() or 1))
 end
 
+-- ── Keeping the chat ────────────────────────────────────────────────────────
+-- At logout (a reload counts) the last lines of each chat window are saved, and
+-- put back above the new ones at the next login on the same character.
+--
+-- ⚠ Notes for whoever edits this next:
+--   * Lines go back in with BackFillMessage, which adds at the old end. The
+--     login lines are already in the window by then, and AddMessage would put
+--     the old chat under them. It also skips chat filters and message events,
+--     as it should: these lines have been through both.
+--   * A game chat window holds 128 lines, hence the slider's limit of 100.
+--   * Battle.net names are |K...|k codes that only mean something in the
+--     session that made them, so a line holding one is never saved.
+--   * A line can be secret (chat in a fight or a key): those are skipped too.
+--   * The chat type's id goes back in with the line, so a whisper that came
+--     back is still known as one at the next save.
+
+local HISTORY_DAYS = 30        -- a character not seen for this long is forgotten
+local DIM = 0.6
+local WHISPER_TYPES = { "WHISPER", "WHISPER_INFORM", "BN_WHISPER", "BN_WHISPER_INFORM", "AFK", "DND" }
+
+local historyFrame = CreateFrame("Frame")
+local restorePending = false   -- last time's lines are not back in the windows yet
+local characterKey             -- "Name-Realm", read at login
+local dividers = {}            -- window index -> the line put between old and new
+local brightness = {}          -- window index -> dimmed line -> its own colour
+
+local function Plain(value)
+    if value == nil or (issecretvalue and issecretvalue(value)) then return nil end
+    return value
+end
+
+local function IsWhisperID(id)
+    if not (id and ChatTypeInfo) then return false end
+    for _, kind in ipairs(WHISPER_TYPES) do
+        local info = ChatTypeInfo[kind]
+        if info and info.id == id then return true end
+    end
+    return false
+end
+
+-- A window worth saving: open, the player's own, and not the combat log.
+local function KeepsHistory(frame)
+    if not (frame and frame.GetNumMessages and frame.GetMessageInfo) then return false end
+    if frame.isTemporary or frame == (COMBATLOG or ChatFrame2) then return false end
+    return frame == ChatFrame1 or frame.isDocked or frame:IsShown()
+end
+
+local function SavedLine(index, frame, position)
+    local ok, text, r, g, b, id = pcall(frame.GetMessageInfo, frame, position)
+    if not ok or type(Plain(text)) ~= "string" or text == "" then return nil end
+    if text == dividers[index] or text:find("|K", 1, true) then return nil end
+    if not settings.historyWhispers then
+        -- An id that cannot be read could be a whisper's: left out.
+        if id ~= nil and Plain(id) == nil then return nil end
+        if IsWhisperID(id) then return nil end
+    end
+    -- A line that came back dimmed is saved in its own colour, or it would
+    -- get darker with every reload.
+    local own = brightness[index] and brightness[index][text]
+    if own then
+        r, g, b = own[1], own[2], own[3]
+    else
+        r, g, b = Plain(r), Plain(g), Plain(b)
+    end
+    return { t = text, r = r or 1, g = g or 1, b = b or 1, id = Plain(id) }
+end
+
+local function SaveHistory()
+    if not (settings and characterKey) then return end
+    if restorePending then return end         -- a reload within that second: keep what there is
+    settings.history[characterKey] = nil
+    if not (settings.enabled and settings.keepHistory) or ChattynatorActive() then return end
+
+    local windows, any = {}, false
+    for index = 1, MAX_WINDOWS do
+        local frame = _G["ChatFrame" .. index]
+        if KeepsHistory(frame) then
+            -- From the newest back until there are enough, then turned round.
+            local newest = {}
+            for position = frame:GetNumMessages() or 0, 1, -1 do
+                if #newest >= settings.historyLines then break end
+                newest[#newest + 1] = SavedLine(index, frame, position)
+            end
+            if #newest > 0 then
+                local lines = {}
+                for i = #newest, 1, -1 do lines[#lines + 1] = newest[i] end
+                windows[index], any = lines, true
+            end
+        end
+    end
+    if any then settings.history[characterKey] = { saved = time(), windows = windows } end
+end
+
+local function RestoreHistory()
+    restorePending = false
+    if not (settings and characterKey) then return end
+    local kept = settings.history[characterKey]
+    settings.history[characterKey] = nil      -- once only
+    if not (settings.enabled and settings.keepHistory) or ChattynatorActive() then return end
+    if type(kept) ~= "table" or type(kept.windows) ~= "table" then return end
+
+    local saved = kept.saved or time()
+    local today = date("%Y%m%d", saved) == date("%Y%m%d")
+    local divider = "---- " .. L["Chat before %s"]:format(date(today and "%H:%M" or "%d.%m %H:%M", saved)) .. " ----"
+    local dim = settings.historyDim and DIM or 1
+
+    for index, lines in pairs(kept.windows) do
+        local frame = _G["ChatFrame" .. index]
+        if frame and frame.BackFillMessage and type(lines) == "table" then
+            dividers[index], brightness[index] = divider, {}
+            frame:BackFillMessage(divider, 0.5, 0.5, 0.5)
+            for i = #lines, 1, -1 do
+                local line = lines[i]
+                if settings.historyWhispers or not IsWhisperID(line.id) then
+                    brightness[index][line.t] = { line.r, line.g, line.b }
+                    frame:BackFillMessage(line.t, line.r * dim, line.g * dim, line.b * dim, line.id)
+                end
+            end
+        end
+    end
+end
+
+-- Characters not played for a while, and everything once the option is off.
+local function PruneHistory()
+    local oldest = time() - HISTORY_DAYS * 86400
+    for key, kept in pairs(settings.history) do
+        if not settings.keepHistory or type(kept) ~= "table" or (kept.saved or 0) < oldest then
+            settings.history[key] = nil
+        end
+    end
+end
+
+-- Whispers unticked: the ones other characters saved go now, not at their
+-- next login.
+local function ForgetWhispers()
+    if settings.historyWhispers then return end
+    for _, kept in pairs(settings.history) do
+        for _, lines in pairs(type(kept) == "table" and kept.windows or {}) do
+            for i = #lines, 1, -1 do
+                if IsWhisperID(lines[i].id) then table.remove(lines, i) end
+            end
+        end
+    end
+end
+
+historyFrame:SetScript("OnEvent", function(self, event, isLogin, isReload)
+    if event == "PLAYER_LOGOUT" then
+        SaveHistory()
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        self:UnregisterEvent("PLAYER_ENTERING_WORLD")
+        -- A moment later: the game sets its chat windows up during login.
+        if isLogin or isReload then
+            restorePending = true
+            C_Timer.After(1, RestoreHistory)
+        end
+    end
+end)
+
+local function StartHistory()
+    local name, realm = Plain(UnitName("player")), Plain(GetRealmName())
+    if not name then return end
+    characterKey = name .. "-" .. (realm or "?")
+    PruneHistory()
+    historyFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
+    historyFrame:RegisterEvent("PLAYER_LOGOUT")
+end
+
 -- ── Wiring ──────────────────────────────────────────────────────────────────
 
 local function InstallHooks()
@@ -579,6 +755,7 @@ local function BindSettings()
     for key, value in pairs(DEFAULTS) do
         if config[key] == nil then config[key] = value end
     end
+    if type(config.history) ~= "table" then config.history = {} end
     settings = config
 end
 
@@ -596,7 +773,7 @@ local function ShowOptions()
     if not API or not settings then return end
 
     if not optionsWindow then
-        optionsWindow = API:CreateOptionsWindow("Copy Chat", 420, 360)
+        optionsWindow = API:CreateOptionsWindow("Copy Chat", 420, 600)
         optionsWindow:AddCheckbox(settings, "button", "Button on each chat window",
             "A small button in the corner of each chat window. Without it, use the right-click menu on a chat tab.",
             AttachAll)
@@ -621,6 +798,13 @@ local function ShowOptions()
         optionsWindow:AddCheckbox(settings, "chatLog", "Keep /chatlog on",
             "Turns the game's chat log file back on at login. The file is Logs/WoWChatLog.txt.",
             ApplyChatLog)
+
+        optionsWindow:AddCheckbox(settings, "keepHistory", "Keep the chat after a reload or logout",
+            "The last lines of each chat window come back the next time this character logs in.", PruneHistory)
+        optionsWindow:AddSlider(settings, "historyLines", "Lines kept per window", 25, 100, 5, "%s: %d")
+        optionsWindow:AddCheckbox(settings, "historyWhispers", "Keep whispers too",
+            "They are written to OxedHub's saved settings file as plain text. Battle.net whispers are never kept.", ForgetWhispers)
+        optionsWindow:AddCheckbox(settings, "historyDim", "Show the old lines darker")
         optionsWindow:AddNote("Set the key first: Escape, Options, Key Bindings, OxedHub, Copy Chat. Without a key, use /copychat or the button on the chat window.\n\nIn the window, click a line to select it and press Ctrl+C. Select all takes the whole log.")
     end
     optionsWindow:Show()
@@ -634,6 +818,7 @@ loginFrame:SetScript("OnEvent", function(self)
     self:UnregisterEvent("PLAYER_LOGIN")
     BindSettings()
     ApplyChatLog()
+    StartHistory()
 
     if not OxedHub.ModuleAPI then
         if settings.enabled ~= false then InstallHooks() end
@@ -643,15 +828,15 @@ loginFrame:SetScript("OnEvent", function(self)
     OxedHub.ModuleAPI:Register({
         id       = "copychat",
         name     = "Copy Chat",
-        version  = "1.2.0",
-        updated  = 20261102.99,  -- a round button, like Chat Buttons
+        version  = "1.3.0",
+        updated  = 20261226,  -- keeps the chat across a reload
         author   = "Oxed",
         category = "chat",
-        keywords = { "copy", "chat", "text", "clipboard", "chattynator" },
+        keywords = { "copy", "chat", "text", "clipboard", "chattynator", "history", "reload", "keep" },
         -- Short enough to be read in full on the card, which clips what does
         -- not fit. The key comes first because without one the module does
         -- nothing at all.
-        desc     = "Needs a key: Key Bindings, OxedHub, Copy Chat. Opens the chat as text to copy.",
+        desc     = "Opens the chat as text to copy (set a key in Key Bindings), and can keep it after a reload.",
         icon     = "Interface\\Icons\\INV_Misc_Note_01",
 
         defaults = DEFAULTS,

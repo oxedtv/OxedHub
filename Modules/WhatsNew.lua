@@ -70,6 +70,13 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.5.15",
+        lines = {
+            { "NEW", "Copy Chat can keep the chat: after a reload or logout the last lines of each chat window come back, a little darker, with a line saying when they are from. Whispers stay out unless you tick them. Off until you switch it on in its options.", "both" },
+            { "NEW", "Quality of Life: a Friends List tab. Class colours for character names, the level of Battle.net friends' characters, the realm when it is not yours, and a faction icon if you want it. Off until you switch it on.", "both" },
+        },
+    },
+    {
         version = "2.5.14",
         lines = {
             { "CHANGED", "Share all modules now carries which modules are on or off from the start; untick the box to leave that out. A module that arrives switched on or starred always gets its card on the Modules page, and Undo import takes it all back.", "both" },

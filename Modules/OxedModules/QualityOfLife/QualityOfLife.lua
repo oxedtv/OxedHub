@@ -26,6 +26,8 @@
 --     rating, newest Cutting Edge / Ahead of the Curve in player tooltips.
 --   * Target Range (Range.lua, its own tab): how far away your target is, on
 --     a number coloured melee / in range / out of range.
+--   * Friends List (FriendsDecor.lua, its own tab): class colours, level, realm
+--     and faction on the rows of the game's friends list.
 --
 -- ⚠ Notes for whoever edits this next:
 --   * Handy Lockpick puts a SecureActionButton over the bag slot while the
@@ -150,6 +152,12 @@ local DEFAULTS = {
     trBgAlpha    = 0,       -- percent; 0 = no background
     trOpacity    = 100,     -- percent
     trEdge       = true,    -- the last 5 yd of your reach in its own colour
+    -- Friends List (FriendsDecor.lua).
+    fdEnabled     = false,  -- more on the rows of the friends list
+    fdClassColour = true,
+    fdLevel       = true,   -- Battle.net friends; the game shows the others'
+    fdRealm       = true,   -- after the zone, when it is not yours
+    fdFaction     = false,  -- an icon after the name
     -- trColours (zone -> {r,g,b}) is a table, made in Range.lua's EnsureColours.
     -- trPoint / trRelative / trX / trY are written when the number is moved.
     -- phCache (name-realm -> what was read) is a table, made in History:Apply.
@@ -738,6 +746,10 @@ local function Apply()
     if range then
         if running then range:Start(settings) else range:Stop() end
     end
+    local friends = OxedHub.QoLFriends
+    if friends then
+        if running then friends:Start(settings) else friends:Stop() end
+    end
 end
 
 local function Start()
@@ -759,6 +771,7 @@ local function Stop()
     if OxedHub.QoLCallBack then OxedHub.QoLCallBack:Stop() end
     if OxedHub.QoLPlayerHistory then OxedHub.QoLPlayerHistory:Stop() end
     if OxedHub.QoLRange then OxedHub.QoLRange:Stop() end
+    if OxedHub.QoLFriends then OxedHub.QoLFriends:Stop() end
 end
 
 -- ── Options ─────────────────────────────────────────────────────────────────
@@ -807,6 +820,8 @@ local TABS = {
       intro = "Things done for you: skipping cinematics, hiding red errors, opening boxes, the combat log and your keystone." },
     { key = "social",     name = "Social Guard",
       intro = "Duels, group invites, summons and resurrections answered for you." },
+    { key = "friends",    name = "Friends List",
+      intro = "More to read on each row of the game's friends list." },
     { key = "healthstones", name = "Healthstones", class = "WARLOCK",
       intro = "For warlocks: who in your group has a Healthstone, and a Soulstone panel. For everyone: telling your warlock whether you carry one." },
     { key = "callback",   name = "Call Me Back",
@@ -1082,6 +1097,12 @@ local function ShowOptions(tabKey)
                 if tab.button.isTab then pcall(PanelTemplates_TabResize, tab.button, 2, nil, 60) end
             end
         end
+        -- Still too wide: every tab a little smaller, never off the window.
+        rowWidth = 0
+        for _, tab in ipairs(w.tabs) do rowWidth = rowWidth + (tab.button:GetWidth() or 0) + 2 end
+        if room > 0 and rowWidth > room then
+            for _, tab in ipairs(w.tabs) do tab.button:SetScale(room / rowWidth) end
+        end
 
         for _, tab in ipairs(w.tabs) do
             if tab.key == "general" then
@@ -1090,6 +1111,8 @@ local function ShowOptions(tabKey)
                 if OxedHub.QoLAuto then OxedHub.QoLAuto:Build(tab.page.left, tab.page.right, settings) end
             elseif tab.key == "social" then
                 if OxedHub.QoLSocial then OxedHub.QoLSocial:Build(tab.page.left, tab.page.right, settings) end
+            elseif tab.key == "friends" then
+                if OxedHub.QoLFriends then OxedHub.QoLFriends:Build(tab.page.left, tab.page.right, settings) end
             elseif tab.key == "healthstones" then
                 if OxedHub.QoLHealthstones then OxedHub.QoLHealthstones:Build(tab.page.left, tab.page.right, settings) end
                 if OxedHub.QoLSoulstone then OxedHub.QoLSoulstone:Build(tab.page.left, tab.page.right, settings) end
@@ -1155,9 +1178,9 @@ loginFrame:SetScript("OnEvent", function(self)
     OxedHub.ModuleAPI:Register({
         id       = "qualityoflife",
         name     = "Quality of Life",
-        version  = "1.10.0",
+        version  = "1.11.0",
         added    = 20261128,
-        updated  = 20261210,    -- Target Range
+        updated  = 20261226,    -- Friends List
         author   = "Oxed",
         category = "items",
         keywords = { "quality of life", "qol", "map", "ping", "arrow", "way", "waypoint", "timer", "coordinates", "talking head", "zone text", "toast", "lockpick", "pick lock", "lockbox", "rogue", "mechagnome",
@@ -1167,8 +1190,9 @@ loginFrame:SetScript("OnEvent", function(self)
                      "healthstone", "warlock", "soulwell", "lock", "soulstone", "ss", "hs",
                      "call me back", "tabback", "alt-tab", "alt tab", "taskbar", "flash", "afk", "idle", "logout", "drink", "flight landed", "ready check",
                      "player history", "player since", "account age", "mythic+ rating", "rio", "score", "cutting edge", "ahead of the curve", "aotc", "achievement points",
-                     "target range", "range", "distance", "yards", "yd", "how far", "melee range", "range check", "goodrange" },
-        desc     = "Lockpicking, map ping, secrets, automation, Social Guard, Healthstones, Call Me Back, Player History.",
+                     "target range", "range", "distance", "yards", "yd", "how far", "melee range", "range check", "goodrange",
+                     "friends", "friends list", "class colour", "battle.net", "realm" },
+        desc     = "Lockpicking, map ping, secrets, automation, Social Guard, friends list, Call Me Back, Player History.",
         icon     = "Interface\\Icons\\INV_Misc_Lockbox_1",
         defaults = DEFAULTS,
         OnOptionsShow = function() ShowOptions() end,
