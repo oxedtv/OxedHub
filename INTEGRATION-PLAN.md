@@ -8,6 +8,11 @@ Goal: as few new modules as possible. Result: **8 of the 9 go into modules that
 already exist; 1 new module** ("This Week") holds both dashboards. Several of
 the features are already half built.
 
+Done (27 December 2026): 1 Mail, 2 Chat Filter, 3 Chat History, 4 Friends list
+(released), 8 Item Tooltips (built, not released; the unspent points on the
+profession buttons themselves were left out). Next: 6, 5, 9, then 7. The version
+numbers under "Order of work" are out of date.
+
 Not shipped: this file is listed in `.pkgmeta` `ignore`, like `RESTYLE.md`.
 
 ## Summary

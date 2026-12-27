@@ -34,11 +34,25 @@ local function QuestForCursorItem()
     return nil
 end
 
+-- The name of the quest an item starts, and "done", "active" or "new". Item
+-- Tooltips asks here too, module on or off, so the two never disagree.
+function OxedHub.QuestItemState(questID, isActive)
+    local title = C_QuestLog.GetTitleForQuestID(questID)
+    if not title then
+        -- Not known yet: asked for, and there on the next look.
+        if C_QuestLog.RequestLoadQuestByID then C_QuestLog.RequestLoadQuestByID(questID) end
+        title = L["Quest "] .. questID
+    end
+    if C_QuestLog.IsQuestFlaggedCompleted(questID) then return title, "done" end
+    if isActive or C_QuestLog.GetLogIndexForQuestID(questID) then return title, "active" end
+    return title, "new"
+end
+
 local function Describe(questID, isActive)
-    local title = C_QuestLog.GetTitleForQuestID(questID) or (L["Quest "] .. questID)
-    if C_QuestLog.IsQuestFlaggedCompleted(questID) then
+    local title, state = OxedHub.QuestItemState(questID, isActive)
+    if state == "done" then
         return (L["Starts \"%s\". You have already done it."]):format(title), 0.4, 1, 0.4
-    elseif isActive or C_QuestLog.GetLogIndexForQuestID(questID) then
+    elseif state == "active" then
         return (L["Starts \"%s\". You are on it now."]):format(title), 1, 0.82, 0
     end
     return (L["Starts \"%s\". You have not done it yet!"]):format(title), 1, 0.3, 0.3

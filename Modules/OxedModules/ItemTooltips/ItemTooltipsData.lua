@@ -23,6 +23,7 @@ Data.DEFAULTS = {
     showItemDetails       = true,
     showCollection        = true,
     showInventory         = true,
+    showExtras            = true,    -- quests, reputation, knowledge, vendors (ItemTooltipsExtras.lua)
     showIcon              = false,
     qualityBorder         = false,
 
@@ -31,6 +32,7 @@ Data.DEFAULTS = {
     mod_auras             = "always",
     mod_details           = "always",
     mod_inventory         = "always",
+    mod_extras            = "always",
 
     -- ID numbers
     showItemId            = true,
@@ -103,6 +105,12 @@ Data.DEFAULTS = {
     currentFirst          = true,
     blankLineBefore       = false,
     totalFirst            = false,
+
+    -- Quests, reputation, knowledge and vendors
+    showQuestItem         = true,
+    showRepItem           = true,
+    showKnowledge         = true,
+    showVendor            = true,
 
     -- Icon beside the tooltip
     iconSize              = 36,

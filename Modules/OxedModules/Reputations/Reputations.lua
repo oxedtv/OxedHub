@@ -416,6 +416,21 @@ local function BestOther(id, myKey)
     return best, bestChar
 end
 
+-- For Item Tooltips, module on or off: this character's standing with one
+-- faction (a record as Fill writes it), and, while the module is on, the
+-- record and character of whoever is further along. nil in combat.
+function OxedHub.ReputationStanding(id)
+    if InCombatLockdown() or not (C_Reputation and C_Reputation.GetFactionDataByID) then return nil end
+    local e = {}
+    if not Fill(id, e) then return nil end
+    local known = settings and settings.enabled and settings.known[id]
+    if known and not known.a then
+        local best, char = BestOther(id, CharKey())
+        if best and best.v > (e.v or 0) then return e, best, char end
+    end
+    return e
+end
+
 local entries = {}        -- what the list shows now, headers and factions
 local entryPool = {}
 local offset = 0

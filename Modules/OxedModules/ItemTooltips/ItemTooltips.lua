@@ -12,6 +12,7 @@
 --   * Collected or not: mounts, toys, battle pets, appearances.
 --   * Inventory across the account: this character's bags, gear, bank and
 --     mail, the warband bank, and every alt, with a total.
+--   * Quests, reputation, knowledge and vendors: ItemTooltipsExtras.lua.
 --   * An icon beside the tooltip and a border in the item's quality colour.
 --
 -- ⚠ Notes for whoever edits this next:
@@ -231,6 +232,7 @@ local function PlayerKey()
         charKey = same[1] or own
         for i = 2, #same do
             settings.characters[same[i]], settings.inventory[same[i]] = nil, nil
+            if settings.knowledge then settings.knowledge[same[i]] = nil end
         end
         if uid then
             settings.characters[charKey] = settings.characters[charKey] or {}
@@ -759,6 +761,9 @@ local function ProcessItem(tooltip, data)
     if settings.showInventory and MAIN_TIPS[tooltip] and CheckModifier(settings.mod_inventory) then
         ItemInventory(tooltip, itemId)
     end
+    if settings.showExtras and ItemTooltips.Extras and MAIN_TIPS[tooltip] and CheckModifier(settings.mod_extras) then
+        ItemTooltips.Extras:AddLines(tooltip, itemId, data)
+    end
 end
 
 -- ── Spells and auras ────────────────────────────────────────────────────────
@@ -1042,7 +1047,8 @@ local function RefreshShownTooltip()
 end
 
 local function UsesModifiers()
-    for _, key in ipairs({ "mod_ids", "mod_auras", "mod_details", "mod_inventory" }) do
+    if settings.showExtras and ItemTooltips.Extras and ItemTooltips.Extras.moreWithShift then return true end
+    for _, key in ipairs({ "mod_ids", "mod_auras", "mod_details", "mod_inventory", "mod_extras" }) do
         local rule = settings[key]
         if rule == "shift" or rule == "ctrl" or rule == "alt" then return true end
     end
@@ -1103,6 +1109,7 @@ local EVENTS = {
 local function Start()
     InstallHooks()
     for _, event in ipairs(EVENTS) do pcall(watcher.RegisterEvent, watcher, event) end
+    if ItemTooltips.Extras then ItemTooltips.Extras:Start() end
     C_Timer.After(2, function()
         if not (settings and settings.enabled) then return end
         ScanEquipped()
@@ -1112,6 +1119,7 @@ end
 
 local function Stop()
     watcher:UnregisterAllEvents()
+    if ItemTooltips.Extras then ItemTooltips.Extras:Stop() end
     for tip in pairs(MAIN_TIPS) do OnTooltipCleared(tip) end
 end
 
@@ -1333,6 +1341,7 @@ local function BuildDataWindow(API)
         local key = PlayerKey()
         if key then
             settings.characters[key], settings.inventory[key] = nil, nil
+            if settings.knowledge then settings.knowledge[key] = nil end
             charKey = nil
         end
         Refresh()
@@ -1348,6 +1357,9 @@ local function BuildDataWindow(API)
             wipe(settings.warband)
             wipe(settings.guildBanks)
             if key then settings.characters[key], settings.inventory[key] = me, mine end
+            for other in pairs(settings.knowledge or {}) do
+                if other ~= key then settings.knowledge[other] = nil end
+            end
             Refresh()
         end)
     end)
@@ -1370,6 +1382,9 @@ local function ShowOptions()
         w:AddCheckbox(settings, "showItemDetails", "Item details", "Expansion, type, max stack and stack price, keystone affixes.")
         w:AddCheckbox(settings, "showCollection", "Collected or not", "Mounts, toys, battle pets and appearances.")
         w:AddCheckbox(settings, "showInventory", "Counts across your account", "Bags, bank, mail, warband bank and every alt, with a total.")
+        if ItemTooltips.Extras then
+            w:AddCheckbox(settings, "showExtras", "Quests, reputation and vendors", "The quest an item belongs to, your standing with its faction, unspent knowledge and who sells it.")
+        end
         w:AddCheckbox(settings, "showIcon", "Icon beside the tooltip")
         w:AddCheckbox(settings, "qualityBorder", "Border in the item's quality colour")
         w:AddCheckbox(settings, "hideInCombat", "Nothing extra in combat")
@@ -1381,6 +1396,10 @@ local function ShowOptions()
             { "Inventory and Alts", function() ToggleSub("inventory", function() return BuildInventoryWindow(API) end) end },
             { "Icon and Border", function() ToggleSub("icon", function() return BuildIconWindow(API) end) end },
             { "Colours", function() ToggleSub("colours", function() return BuildColoursWindow(API) end) end },
+            { "Quests and Vendors", function()
+                if not ItemTooltips.Extras then return end
+                ToggleSub("extras", function() return ItemTooltips.Extras:BuildWindow(API, Data.MODIFIER_CHOICES) end)
+            end },
             { "Saved Characters", function() ToggleSub("data", function() return BuildDataWindow(API) end) end },
         })
         w:AddCheckbox(settings, "minimapButton", "Show minimap button", nil, function()
@@ -1410,6 +1429,7 @@ local function EnsureTables(config)
     for k, v in pairs(config.warband) do
         if type(v) ~= "table" then wipe(config.warband) break end
     end
+    if ItemTooltips.Extras then ItemTooltips.Extras:Bind(config) end
 end
 
 local function BindSettings()
@@ -1426,6 +1446,12 @@ local function BindSettings()
     EnsureTables(config)
     settings = config
 end
+
+-- For ItemTooltipsExtras.lua, which loads after this file.
+ItemTooltips._private = {
+    Clean = Clean, Ask = Ask, AddInfo = AddInfo, ClassHex = ClassHex, PlayerKey = PlayerKey,
+    Button = Button, FitHeight = FitHeight,
+}
 
 SLASH_OXEDHUB_ITEMTOOLTIPS1 = "/itt"
 SLASH_OXEDHUB_ITEMTOOLTIPS2 = "/itemtooltips"
@@ -1470,13 +1496,13 @@ loginFrame:SetScript("OnEvent", function(self)
     OxedHub.ModuleAPI:Register({
         id       = "itemtooltips",
         name     = "Item Tooltips",
-        version  = "1.4.0",
-        updated  = 20261207,  -- bonus, item set, talent and quest log IDs
+        version  = "1.5.0",
+        updated  = 20261227,  -- quests, reputation, knowledge, vendors
         author   = "Oxed",
         category = "items",
         keywords = { "tooltip", "item", "id", "aura", "spell", "inventory", "count", "alts", "expansion",
-                     "caster", "collected", "transmog", "mount", "toy", "pet", "warband" },
-        desc     = "Adds ID numbers, aura info, collection status and counts across your alts on hover.",
+                     "caster", "collected", "transmog", "mount", "toy", "pet", "warband", "quest", "reputation", "knowledge", "vendor" },
+        desc     = "IDs, aura info, collections, alts' counts, quests, reputation and who sells an item, on hover.",
         icon     = "Interface\\Icons\\INV_Misc_Book_09",
 
         defaults = Data.DEFAULTS,

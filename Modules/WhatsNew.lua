@@ -70,6 +70,14 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.5.16",
+        lines = {
+            { "NEW", "Item Tooltips: an item in your bags names the quest it starts and whether you did it, or the quest in your log that wants it. An item that gives or needs reputation shows your standing with that faction.", "both" },
+            { "NEW", "Item Tooltips: who sells an item, learned from the vendors you visit, the nearest first and more with Shift held. /oxvendor and a Shift-clicked item puts a map pin on the nearest one.", "both" },
+            { "NEW", "Item Tooltips: items that give profession knowledge show how much you have not spent yet. Open each profession's window once so it is known.", "midnight" },
+        },
+    },
+    {
         version = "2.5.15",
         lines = {
             { "NEW", "Copy Chat can keep the chat: after a reload or logout the last lines of each chat window come back, a little darker, with a line saying when they are from. Whispers stay out unless you tick them. Off until you switch it on in its options.", "both" },
