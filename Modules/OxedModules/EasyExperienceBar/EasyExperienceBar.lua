@@ -3,12 +3,15 @@
 -- A modern, customizable XP progression bar with completed quest XP overlays,
 -- rested bonus tracking, leveling pace (XP/hour), and session statistics.
 -- Completely rewritten from scratch for OxedHub.
+-- The Delver's Journey pop-up is JourneyBar.lua, loaded after this file.
 -- ============================================================================
 
 local addonName, OxedHub = ...
 local print = OxedHub.Print or print
 local L = OxedHub.L
 local C_Timer = OxedHub.Profiler and OxedHub.Profiler:TimerProxy() or C_Timer
+
+OxedHub.ExperienceBar = {}   -- JourneyBar.lua puts its Journey here
 
 local DEFAULTS = {
     enabled             = false,   -- Built-in modules always ship disabled by default
@@ -42,6 +45,11 @@ local DEFAULTS = {
     showMaxLevel        = false,
     hidePetBattle       = true,
     resetReload         = false,
+
+    -- Delver's Journey pop-up (JourneyBar.lua, main game only)
+    journeyPopup        = false,
+    journeySeconds      = 8,
+    journeySound        = "",      -- on a new level; empty plays nothing
 }
 
 local settings
@@ -438,6 +446,28 @@ local function Restyle()
     barFrame.questRestedText:SetShown(settings.showQuestRested == true)
     barFrame.restedBar:SetShown(settings.showRestedBar == true)
     barFrame.questBar:SetShown(settings.showQuestBar == true)
+
+    local Journey = OxedHub.ExperienceBar.Journey
+    if Journey then Journey:Restyle() end
+end
+
+-- For JourneyBar.lua, so both bars look the same.
+OxedHub.ExperienceBar._private = {
+    FormatXP = FormatXP,
+    Bar = function() return barFrame end,
+    -- Width, height, font size, font, outline and bar texture.
+    Look = function()
+        return math.max(120, SafeNumber(settings.width)), math.max(10, SafeNumber(settings.height)),
+            math.max(8, SafeNumber(settings.fontSize)), STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF",
+            GetFontOutline(), GetBarTexture()
+    end,
+}
+
+local function ApplyJourney(on)
+    local Journey = OxedHub.ExperienceBar.Journey
+    if not Journey then return end
+    Journey:Apply(settings, on)
+    Journey:Preview(on and previewMode)
 end
 
 -- ── Data Calculation & Display ──────────────────────────────────────────────
@@ -665,6 +695,7 @@ local function Start()
     end
 
     UpdateDisplay()
+    ApplyJourney(true)
 end
 
 local function Stop()
@@ -675,6 +706,7 @@ local function Stop()
 
     watcher:UnregisterAllEvents()
     previewMode = false
+    ApplyJourney(false)
 
     if barFrame then
         barFrame:Hide()
@@ -968,6 +1000,7 @@ local function ShowOptions()
             previewMode = not previewMode
             RefreshTestText()
             UpdateDisplay()
+            ApplyJourney(settings.enabled == true)
         end)
 
         local btnResetPos = CreateFrame("Button", nil, p1, "UIPanelButtonTemplate")
@@ -1069,6 +1102,18 @@ local function ShowOptions()
         p3:AddCheckbox(settings, "resetReload", "Reset Session Stats on /reload",
             "Do not retain session time and hourly XP calculations across UI reloads.")
 
+        if OxedHub.ExperienceBar.Journey then
+            p3:AddNote("|cffffd100" .. L["Delver's Journey"] .. "|r")
+            p3:AddCheckbox(settings, "journeyPopup", L["Show a bar when Delver's Journey goes up"],
+                L["Above the experience bar, or in its place while that one is hidden. A gain made in combat shows when it ends."],
+                function() ApplyJourney(settings.enabled == true) end)
+            AddSlider(p3, "journeySeconds", L["Seconds on screen"], 3, 20, 1, "%s: %d", function() end)
+            local rowY = p3.cursorY
+            local pick = w.AddSoundPicker(p3, settings, "journeySound", "Sound on a new level", "None")
+            pick:ClearAllPoints()
+            pick:SetPoint("TOPLEFT", p3, "TOPLEFT", 320, rowY - 2)
+        end
+
         p3:AddNote("|cff888888Hint: You can unlock the bar and drag it anywhere on your screen. Type /oxexp for quick controls.|r")
 
         -- OnShow sync
@@ -1096,6 +1141,7 @@ SlashCmdList.OXEDHUBEXP = function(msg)
         previewMode = not previewMode
         print(PREFIX .. (previewMode and L["Test mode enabled."] or L["Test mode disabled."]))
         UpdateDisplay()
+        ApplyJourney(settings.enabled == true)
     elseif msg == "lock" or msg == "unlock" then
         settings.locked = not settings.locked
         print(PREFIX .. (settings.locked and L["Bar locked."] or L["Bar unlocked (drag to move)."]))
@@ -1152,11 +1198,12 @@ loginFrame:SetScript("OnEvent", function(self)
     OxedHub.ModuleAPI:Register({
         id       = "easyexperiencebar",
         name     = "Experience Bar",
-        version  = "1.0.0",
+        version  = "1.1.0",
+        updated  = 20261228,  -- Delver's Journey pop-up
         author   = "Oxed",
         category = "character",
-        keywords = { "xp", "experience", "bar", "level", "played", "rested", "quest", "leveling" },
-        desc     = "A sleek experience bar with completed quest XP overlays, rested bonus, and leveling rate. /oxexp",
+        keywords = { "xp", "experience", "bar", "level", "played", "rested", "quest", "leveling", "delve", "journey" },
+        desc     = "A sleek experience bar with quest XP, rested bonus, pace and a Delver's Journey pop-up. /oxexp",
         icon     = "Interface\\Icons\\Achievement_Level_80",
 
         defaults = DEFAULTS,

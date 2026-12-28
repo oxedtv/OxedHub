@@ -70,6 +70,16 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.5.17",
+        lines = {
+            { "NEW", "This Week: a new module. One window with your Great Vault, bountiful delves, keys and crests, factions, weekly tasks and raid lockouts, and your other characters as they were when they last logged out. /oxweek", "midnight" },
+            { "NEW", "Quality of Life: a Housing tab. A clock in the house editor, a search that finds decor by its vendor, zone, achievement or quest (/oxdecor), and a macro that takes you home from an action bar.", "midnight" },
+            { "NEW", "Teleports: your houses are beside the hearthstones.", "midnight" },
+            { "NEW", "Quality of Life: in a delve, a power can be taken for you when it is the only one offered. Two or more are always left to you. Off until you tick it on the Automation tab.", "midnight" },
+            { "NEW", "Experience Bar: a bar that shows up when your Delver's Journey goes up, with how much you gained. Off until you tick it in its options.", "midnight" },
+        },
+    },
+    {
         version = "2.5.16",
         lines = {
             { "NEW", "Item Tooltips: an item in your bags names the quest it starts and whether you did it, or the quest in your log that wants it. An item that gives or needs reputation shows your standing with that faction.", "both" },

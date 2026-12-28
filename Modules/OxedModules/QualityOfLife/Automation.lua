@@ -12,6 +12,7 @@
 --     with advanced logging switched on, ready for log upload sites.
 --   * Keystone: put your key into the font when it opens, and start the key
 --     when a pull timer reaches zero.
+--   * Delve power: taken for you when only one is offered (main game).
 --
 -- Settings live in OxedHubDB.modules.qualityoflife beside the module's own
 -- (DEFAULTS in QualityOfLife.lua). QualityOfLife.lua calls Start / Stop.
@@ -659,6 +660,95 @@ local function StartKeys()
     end
 end
 
+-- ── Delve power ─────────────────────────────────────────────────────────────
+-- A delve's choice window with a single power in it asks nothing: it is taken.
+-- Two or more are the player's call and are never touched.
+--
+-- ⚠ The game may refuse this call from an addon. That shows up as a blocked
+--   action, not as a Lua error, so pcall cannot catch it. The first refusal is
+--   remembered for this game build (lastDelveRefused) and from then on a sound
+--   and a chat line say that a power is waiting. Never drop that check.
+
+local delveEvents = CreateFrame("Frame")
+local delvePressing = false     -- our own call is being judged right now
+local delveDone, delveDoneAt    -- the last choice handled, and when
+local delveWaited = false       -- a choice came up in a fight
+
+local function Build()
+    return GetBuildInfo and select(4, GetBuildInfo()) or 0
+end
+
+local function DelveWaiting()
+    Say(L["A delve power is waiting for you."])
+    if PlaySound and SOUNDKIT and SOUNDKIT.READY_CHECK then PlaySound(SOUNDKIT.READY_CHECK, "Master") end
+end
+
+-- The one power on offer: its button's id and its name, or nil.
+local function OnlyPower()
+    local info = C_PlayerChoice.GetCurrentPlayerChoiceInfo and C_PlayerChoice.GetCurrentPlayerChoiceInfo()
+    local options = type(info) == "table" and info.options
+    if type(options) ~= "table" or #options ~= 1 then return nil end
+    local option = options[1]
+    local buttons = option.buttons
+    if type(buttons) ~= "table" or #buttons ~= 1 or Plain(option.disabledOption) ~= false then return nil end
+    local button = buttons[1]
+    -- A button that asks "are you sure" or hands out a quest is no power.
+    if Plain(button.disabled) ~= false or button.confirmation ~= nil or button.rewardQuestID ~= nil then return nil end
+    local id = Plain(button.id)
+    if type(id) ~= "number" then return nil end
+    return id, Plain(option.header) or "", tostring(Plain(info.choiceID)) .. ":" .. id
+end
+
+local function TakeDelvePower()
+    if not (running and settings.autoDelvePower) then return end
+    delveWaited = InCombatLockdown()
+    if delveWaited then return end
+    local ok, _, _, difficultyID = pcall(GetInstanceInfo)
+    if not ok or Plain(difficultyID) ~= DELVE_DIFFICULTY then return end
+    local okPower, id, name, key = pcall(OnlyPower)
+    if not okPower or not id then return end
+    -- The game sends the same choice several times over.
+    if key == delveDone and GetTime() - delveDoneAt < 5 then return end
+    delveDone, delveDoneAt = key, GetTime()
+    if settings.lastDelveRefused == Build() then
+        DelveWaiting()
+        return
+    end
+    delvePressing = true
+    pcall(C_PlayerChoice.SendPlayerChoiceResponse, id)
+    C_Timer.After(0.3, function()
+        if not delvePressing then return end   -- refused; said already
+        delvePressing = false
+        Say((L["Delve power taken: %s"]):format(name ~= "" and name or "?"))
+    end)
+end
+
+delveEvents:SetScript("OnEvent", function(_, event, who)
+    if event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
+        if delvePressing and Plain(who) == addonName then
+            delvePressing = false
+            settings.lastDelveRefused = Build()
+            DelveWaiting()
+        end
+        return
+    end
+    if event == "PLAYER_REGEN_ENABLED" and not delveWaited then return end
+    -- The window fills in a moment after the event; after a fight, a choice
+    -- that came up during it is looked at again.
+    C_Timer.After(0.2, TakeDelvePower)
+end)
+
+local function StartDelvePower()
+    if settings.autoDelvePower and C_PlayerChoice and C_PlayerChoice.SendPlayerChoiceResponse then
+        delveEvents:RegisterEvent("PLAYER_CHOICE_UPDATE")
+        delveEvents:RegisterEvent("PLAYER_REGEN_ENABLED")
+        delveEvents:RegisterEvent("ADDON_ACTION_BLOCKED")
+        delveEvents:RegisterEvent("ADDON_ACTION_FORBIDDEN")
+    else
+        delveEvents:UnregisterAllEvents()
+    end
+end
+
 -- ── Start and stop ──────────────────────────────────────────────────────────
 
 function Auto:Apply()
@@ -668,6 +758,7 @@ function Auto:Apply()
     StartBoxes()
     StartLog()
     StartKeys()
+    StartDelvePower()
 end
 
 function Auto:Start(config)
@@ -686,6 +777,7 @@ function Auto:Stop()
     if settings then UpdateLog() end   -- stops a log this module started
     logEvents:UnregisterAllEvents()
     keyEvents:UnregisterAllEvents()
+    delveEvents:UnregisterAllEvents()
     CancelPull()
 end
 
@@ -732,6 +824,12 @@ function Auto:Build(left, right, config)
         "Only the key for the dungeon you are in.", Changed)
     right:AddCheckbox(settings, "keyStartOnPull", "Start the key when a pull timer ends",
         "With your key in the open font, the key starts as the countdown reaches zero.", Changed)
+
+    if C_PlayerChoice and OxedHub.IsMainline then
+        right:Heading("Delve power")
+        right:AddCheckbox(settings, "autoDelvePower", "Take the delve power when only one is offered",
+            "Two or more are always left to you. Should the game refuse it, a sound tells you a power is waiting.", Changed)
+    end
 
     right:AddModuleLinks("Related modules", { "mythiclooter", "breslusttracker" })
     right:AddNote("The party's keys are in Mythic Looter's Keys tab; battle-res charges and the Bloodlust lockout in BRes & Lust Tracker.")

@@ -9,8 +9,13 @@ already exist; 1 new module** ("This Week") holds both dashboards. Several of
 the features are already half built.
 
 Done (27 December 2026): 1 Mail, 2 Chat Filter, 3 Chat History, 4 Friends list
-(released), 8 Item Tooltips (built, not released; the unspent points on the
-profession buttons themselves were left out). Next: 6, 5, 9, then 7. The version
+(released), 8 Item Tooltips (released in 2.5.16; the unspent points on the
+profession buttons themselves were left out), 6 Delver's Journey bar, 5 Delve power, 9 This Week,
+7 Housing (released in 2.5.17).
+Left out: the Gilded Stash count in This Week (no source for it was found).
+To check in the game: whether SendPlayerChoiceResponse is allowed for addons,
+the "bountiful" atlas name, the labels in the decor source texts, the
+teleporthome button and the OxHome macro. The version
 numbers under "Order of work" are out of date.
 
 Not shipped: this file is listed in `.pkgmeta` `ignore`, like `RESTYLE.md`.

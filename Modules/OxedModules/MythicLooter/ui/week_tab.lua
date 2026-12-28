@@ -180,6 +180,11 @@ local function SlotWhat(kind, slot)
     return slot.level > 0 and (T("Tier %d")):format(slot.level) or "";
 end
 
+-- For the This Week module, which shows the vault and the key beside the
+-- rest of the week.
+WeekTab.VaultSlots, WeekTab.SlotWhat, WeekTab.SlotItemLevel = VaultSlots, SlotWhat, SlotItemLevel;
+WeekTab.OwnKeystone = OwnKeystone;
+
 -- ── The page ───────────────────────────────────────────────────────────────
 
 local dirty = false;

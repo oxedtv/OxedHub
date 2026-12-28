@@ -1644,12 +1644,12 @@ function UI:CreateDashboardTab()
     end)
 
     -- ───────────────────────────────────────────────────────────────
-    -- CARD 1: RELEASE NOTES (RELEASE 2.5.16)
+    -- CARD 1: RELEASE NOTES (RELEASE 2.5.17)
     -- ───────────────────────────────────────────────────────────────
     local relTitle = card1:CreateFontString(nil, "OVERLAY", "QuestFont_Shadow_Huge")
     relTitle:SetPoint("TOP", card1, "TOP", 0, -12)
     relTitle:SetTextColor(1, 0.82, 0, 1)
-    relTitle:SetText(L["RELEASE_TITLE"] or "Release 2.5.16")
+    relTitle:SetText(L["RELEASE_TITLE"] or "Release 2.5.17")
     local rName, rHeight, rFlags = relTitle:GetFont()
     if rName then relTitle:SetFont(OxedHub:GetFont(rName), rHeight * 1.1, rFlags) end
 
@@ -1731,9 +1731,9 @@ function UI:CreateDashboardTab()
     -- describing features that shipped many versions ago -- so an update
     -- looked like nothing had changed. Keep it to what is actually new.
     local relLines = {
+        L["•  This Week: vault, delves, factions and raids in one window."],
+        L["•  Housing: a clock, decor search and a way home."],
         L["•  Item Tooltips: quests, reputation and who sells an item."],
-        L["•  Copy Chat can keep the chat after a reload or logout."],
-        L["•  Friends list: class colours, levels and realms."],
         L["•  Sounds and animations live in their own two packs."],
         L["•  Grab either pack from CurseForge:"],
     }

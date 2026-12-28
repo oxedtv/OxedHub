@@ -76,6 +76,7 @@ local opened = false   -- are the rows out right now
 local optionsWindow
 local watcher = CreateFrame("Frame")
 local rebuildQueued = false
+local housesAsked = false
 local pendingRebuild = false   -- a rebuild that had to wait for combat to end
 
 -- Declared here because handlers built further down refer to them. A local
@@ -89,6 +90,7 @@ local CloseAll
 -- Hearthstones that are plain items rather than toys. The toy module already
 -- knows every hearthstone toy, so only these two are listed here.
 local HEARTH_ITEMS = { 6948, 64488 }
+local HOUSE_ICON = "Interface\\Icons\\INV_Misc_Rune_01"   -- where the game has no house picture
 
 -- ── Reading the game ────────────────────────────────────────────────────────
 
@@ -249,6 +251,15 @@ local function CollectEntries()
         end
     end
 
+    -- The player's houses (main game; see Housing.lua). After the random pick,
+    -- which is between hearthstones only. The list arrives by event.
+    if settings.showHearth and OxedHub.Housing then
+        for _, house in ipairs(OxedHub.Housing:Houses()) do
+            AddEntry(Group("hearth"), { kind = "house", id = house.guid, name = house.name, house = house,
+                atlas = "dashboard-panel-homestone-teleport-button", icon = HOUSE_ICON, rank = 1 })
+        end
+    end
+
     -- Class spells, split into what moves you and what opens a door for others.
     local _, class = UnitClass("player")
     local classList = Data.CLASS_SPELLS[class]
@@ -394,6 +405,18 @@ local function PaintCooldown(button, entry)
         return
     end
 
+    if entry.kind == "house" then
+        local ask = C_Housing and C_Housing.GetVisitCooldownInfo
+        local ok, info = pcall(ask or tostring)
+        if ok and type(info) == "table" and info.startTime
+            and pcall(cd.SetCooldown, cd, info.startTime, info.duration, info.modRate) then
+            cd:Show()
+        else
+            cd:Hide()
+        end
+        return
+    end
+
     -- Toys and items share the item cooldown.
     local getCooldown = (C_Item and C_Item.GetItemCooldown) or GetItemCooldown
     if not getCooldown then cd:Hide() return end
@@ -418,6 +441,10 @@ local function ShowEntryTooltip(button)
         GameTooltip:SetSpellByID(entry.id)
     elseif entry.kind == "toy" and GameTooltip.SetToyByItemID then
         GameTooltip:SetToyByItemID(entry.id)
+    elseif entry.kind == "house" then
+        GameTooltip:AddLine(entry.name, 1, 1, 1)
+        if entry.house.where then GameTooltip:AddLine(entry.house.where, 1, 0.82, 0) end
+        GameTooltip:AddLine(L["Teleports you to your house."], 0.8, 0.8, 0.8)
     else
         GameTooltip:SetItemByID(entry.id)
     end
@@ -631,7 +658,12 @@ end
 -- round icons hide the edge).
 local SEASON_DOT = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 local function PaintEntry(button, entry)
+    -- An atlas leaves its own coordinates behind on a button used again.
+    button.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     button.icon:SetTexture(entry.icon or 134400)
+    if entry.atlas and C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(entry.atlas) then
+        button.icon:SetAtlas(entry.atlas)
+    end
     button.icon:SetDesaturated(entry.hidden == true)
     if entry.needsEquip then
         button.icon:SetVertexColor(1, 0.5, 0.5)
@@ -674,6 +706,8 @@ local function SetAction(button, entry)
     elseif entry.kind == "toy" then
         button:SetAttribute("type1", "toy")
         button:SetAttribute("toy", entry.id)
+    elseif entry.kind == "house" then
+        OxedHub.Housing:Aim(button, entry.house, "1")
     else
         button:SetAttribute("type1", "item")
         button:SetAttribute("item", "item:" .. entry.id)
@@ -1671,6 +1705,14 @@ end)
 local function Start()
     EnsureAnchor()
     ApplyButton()
+    -- The houses arrive by event a while after they are asked for.
+    if OxedHub.Housing then
+        if not housesAsked then
+            housesAsked = true
+            OxedHub.Housing:OnHouses(function() if settings and settings.enabled then QueueRender() end end)
+        end
+        C_Timer.After(4, function() OxedHub.Housing:Request() end)
+    end
     watcher:RegisterEvent("BAG_UPDATE_DELAYED")
     watcher:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
     watcher:RegisterEvent("TOYS_UPDATED")

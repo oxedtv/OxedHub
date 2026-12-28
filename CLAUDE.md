@@ -335,6 +335,17 @@ sound and says so in chat. Never add an automatic press back.
 
 Role checks are different: `CompleteLFGRoleCheck(true)` is allowed and works.
 
+### Teleporting to a house, and a delve's lone power
+
+`C_Housing.TeleportHome` is restricted: only a secure button may call it. The
+game's `SecureActionButtonTemplate` has the type `teleporthome` for it; aim one
+with `OxedHub.Housing:Aim` (`QualityOfLife\Housing.lua`), out of combat.
+
+`C_PlayerChoice.SendPlayerChoiceResponse` (Automation's delve power) carries no
+restriction in the game's own documentation, but **has not been proven in the
+game**. If it is refused, the blocked action is caught, remembered for that
+build (`lastDelveRefused`) and a sound is played instead. Never drop that.
+
 ### Some popups cannot be accepted for the player
 
 Auto Confirm (`AutoDelete.lua`) presses Accept on game popups. A popup whose

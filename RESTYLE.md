@@ -5,6 +5,9 @@ search and a gear on the top bar, content on a parchment page in ink, red
 buttons, and an Open button plus a breathing icon on the module card
 (`OnOpen` in `ModuleAPI:Register`).
 
+A new window gets this look from `OxedHub:PageWindow` (`Core\PageWindow.lua`):
+portrait window, gear, parchment, ink text, red buttons and a choice menu.
+
 Only modules with a window of their own need this. Modules that are only a
 bar, an icon, an alert or a tooltip line use the shared options window and
 are not listed under "To do".
@@ -48,6 +51,8 @@ Legend: ✅ done · 🔜 next · ⬜ to do
 | Mythic Journey | OxedHubMythicJourneyWindow, OxedHubMythicPlanner | ⬜ | ✅ |
 | WQ Achievements | OxedHubWQAchievementsWindow | ⬜ | ✅ |
 | Gold World Quests | OxedHubGoldWQFrame | ⬜ | ⬜ |
+| This Week | OxedHubThisWeekWindow | ✅ | ✅ |
+| Quality of Life: decor search | OxedHubDecorSearch | ✅ | (Housing tab) |
 | MythicLooter | OxMythicLooterFrame (XML) | ⬜ | ⬜ |
 
 ## No window of their own

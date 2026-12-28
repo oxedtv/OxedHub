@@ -28,6 +28,8 @@
 --     a number coloured melee / in range / out of range.
 --   * Friends List (FriendsDecor.lua, its own tab): class colours, level, realm
 --     and faction on the rows of the game's friends list.
+--   * Housing (Housing.lua and DecorSearch.lua, its own tab, main game): a
+--     clock in the house editor, decor search by source, a teleport home macro.
 --
 -- ⚠ Notes for whoever edits this next:
 --   * Handy Lockpick puts a SecureActionButton over the bag slot while the
@@ -82,6 +84,11 @@ local DEFAULTS = {
     logPvP         = false,
     keyInsert      = false,    -- put the key into the font
     keyStartOnPull = false,    -- start the key when a pull timer ends
+    autoDelvePower = false,    -- take a delve's power when it is the only one offered
+    -- Housing (Housing.lua).
+    hClock   = false,          -- a clock in the house editor
+    hClock24 = true,
+    hMacro   = false,          -- the Teleport Home macro was made: keep its button
     -- Social Guard (SocialGuard.lua). Off until chosen: these answer popups.
     sgDuels          = false,  -- decline duels from strangers
     sgPetDuels       = false,  -- decline pet battle duels from strangers
@@ -750,6 +757,10 @@ local function Apply()
     if friends then
         if running then friends:Start(settings) else friends:Stop() end
     end
+    local housing = OxedHub.QoLHousing
+    if housing then
+        if running then housing:Start(settings) else housing:Stop() end
+    end
 end
 
 local function Start()
@@ -772,6 +783,7 @@ local function Stop()
     if OxedHub.QoLPlayerHistory then OxedHub.QoLPlayerHistory:Stop() end
     if OxedHub.QoLRange then OxedHub.QoLRange:Stop() end
     if OxedHub.QoLFriends then OxedHub.QoLFriends:Stop() end
+    if OxedHub.QoLHousing then OxedHub.QoLHousing:Stop() end
 end
 
 -- ── Options ─────────────────────────────────────────────────────────────────
@@ -830,6 +842,8 @@ local TABS = {
       intro = "A player's history in their tooltip: player since, Mythic+ rating, newest raid achievement and achievement points." },
     { key = "range",      name = "Target Range",
       intro = "How far away your target is, on a number coloured by what you can do from there." },
+    { key = "housing",    name = "Housing", part = "QoLHousing",
+      intro = "A clock in the house editor, decor by where it comes from, and a way home." },
     { key = "secrets",    name = "Secrets",
       intro = "A checklist of secret mounts, pets, toys and puzzles that ticks itself off." },
 }
@@ -882,6 +896,7 @@ local function NewColumn(w, page, x, y)
     col.checks = w.checks
     for _, name in ipairs(BUILDERS) do col[name] = w[name] end
     col.Heading = Heading
+    col.Buttons = Buttons
     -- AddModuleLinks closes "its window" and opens the other module's in its
     -- place: that is the whole window, not the column.
     col.Hide = function() w:Hide() end
@@ -1046,7 +1061,9 @@ end
 -- A tab with a class is only for that class (Healthstones: warlocks). The
 -- parts behind it keep running for everyone: telling the warlock how many
 -- Healthstones you carry still needs no tab.
+-- A tab with a part is only where that part loaded (Housing: main game).
 local function TabShown(tab)
+    if tab.part and not OxedHub[tab.part] then return false end
     return not tab.class or PlayerClass() == tab.class
 end
 
@@ -1122,6 +1139,8 @@ local function ShowOptions(tabKey)
                 if OxedHub.QoLPlayerHistory then OxedHub.QoLPlayerHistory:Build(tab.page.left, tab.page.right, settings) end
             elseif tab.key == "range" then
                 if OxedHub.QoLRange then OxedHub.QoLRange:Build(tab.page.left, tab.page.right, settings) end
+            elseif tab.key == "housing" then
+                OxedHub.QoLHousing:Build(tab.page.left, tab.page.right, settings)
             elseif tab.key == "secrets" then
                 BuildSecrets(w, tab.page)
             end
@@ -1178,9 +1197,9 @@ loginFrame:SetScript("OnEvent", function(self)
     OxedHub.ModuleAPI:Register({
         id       = "qualityoflife",
         name     = "Quality of Life",
-        version  = "1.11.0",
+        version  = "1.12.0",
         added    = 20261128,
-        updated  = 20261226,    -- Friends List
+        updated  = 20261228,    -- Housing, delve power
         author   = "Oxed",
         category = "items",
         keywords = { "quality of life", "qol", "map", "ping", "arrow", "way", "waypoint", "timer", "coordinates", "talking head", "zone text", "toast", "lockpick", "pick lock", "lockbox", "rogue", "mechagnome",
@@ -1191,7 +1210,8 @@ loginFrame:SetScript("OnEvent", function(self)
                      "call me back", "tabback", "alt-tab", "alt tab", "taskbar", "flash", "afk", "idle", "logout", "drink", "flight landed", "ready check",
                      "player history", "player since", "account age", "mythic+ rating", "rio", "score", "cutting edge", "ahead of the curve", "aotc", "achievement points",
                      "target range", "range", "distance", "yards", "yd", "how far", "melee range", "range check", "goodrange",
-                     "friends", "friends list", "class colour", "battle.net", "realm" },
+                     "friends", "friends list", "class colour", "battle.net", "realm",
+                     "housing", "house", "decor", "home", "clock", "delve", "power" },
         desc     = "Lockpicking, map ping, secrets, automation, Social Guard, friends list, Call Me Back, Player History.",
         icon     = "Interface\\Icons\\INV_Misc_Lockbox_1",
         defaults = DEFAULTS,

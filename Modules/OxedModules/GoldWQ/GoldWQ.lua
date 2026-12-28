@@ -1660,6 +1660,26 @@ local function PrintWeeklyReport()
     end
 end
 
+-- For the This Week module: this week's Special Assignments, and, while this
+-- module is on (it counts them as they are turned in), the weekly caches.
+function OxedHub.GoldWQWeek()
+    local out = { assignments = {} }
+    for _, sa in ipairs(Data.SpecialAssignments or {}) do
+        local state = SpecialAssignmentState(sa)
+        if state ~= "none" then
+            out.assignments[#out.assignments + 1] = { name = sa.name, zone = sa.zone, state = state }
+        end
+    end
+    if settings and settings.enabled then
+        local c = CurrentChar()
+        out.caches = {}
+        for _, cache in ipairs(TrackedCaches()) do
+            out.caches[#out.caches + 1] = { name = cache.name, done = (c.caches[cache.name] or 0) > 0 }
+        end
+    end
+    return out
+end
+
 -- ── Event Handling ──────────────────────────────────────────────────────────
 
 watcher:SetScript("OnEvent", function(self, event, ...)
