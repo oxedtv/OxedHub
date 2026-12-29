@@ -1412,3 +1412,7 @@ L["Quality of Life: in a delve, a power can be taken for you when it is the only
 L["Experience Bar: a bar that shows up when your Delver's Journey goes up, with how much you gained. Off until you tick it in its options."] = "Barra de experiencia: una barra que aparece cuando avanza tu viaje de las profundidades y muestra cuánto ganaste. Se activa en sus opciones."
 L["•  This Week: vault, delves, factions and raids in one window."] = "•  This Week: cámara, profundidades y bandas en una ventana."
 L["•  Housing: a clock, decor search and a way home."] = "•  Vivienda: reloj, buscador de decoración y vuelta a casa."
+
+-- What's New 2.5.18
+L["Training Reminder has the new look: a portrait window with icon tabs on a parchment page, the panel beside the spellbook to match, and an Open button on its card. /oxtrain"] = "Training Reminder estrena aspecto: una ventana con retrato, pestañas con iconos y una página de pergamino, el panel junto al libro de hechizos a juego y un botón para abrirla en su tarjeta. /oxtrain"
+L["•  Training Reminder: a new look, in Forever."] = "•  Training Reminder: nuevo aspecto, en Forever."

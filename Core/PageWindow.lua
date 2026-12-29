@@ -13,6 +13,9 @@
 -- f.paper is the page, f.paperTop how far below the top edge it starts; the
 -- bar between the title and the page is free from x = 74 to 110 px from the
 -- right (gear and logo). The window is made hidden.
+--
+-- Also here: PageTab (icon tabs for that bar), Parchment (the page alone, for
+-- a small panel), InkText, INK and INK_CODE, PageButton and ChoiceMenu.
 -- ============================================================================
 
 local addonName, OxedHub = ...
@@ -28,6 +31,13 @@ OxedHub.INK = {
     warn  = { 0.70, 0.38, 0.02 },
     dull  = { 0.42, 0.38, 0.32 },
 }
+
+-- The same inks as colour codes, for a word inside a text: INK_CODE.bad .. "x|r".
+OxedHub.INK_CODE = {}
+for name, c in pairs(OxedHub.INK) do
+    OxedHub.INK_CODE[name] = ("|cff%02x%02x%02x"):format(
+        math.floor(c[1] * 255 + 0.5), math.floor(c[2] * 255 + 0.5), math.floor(c[3] * 255 + 0.5))
+end
 
 -- The first of these atlases this client has, or nil.
 local function FirstAtlas(tex, atlases)
@@ -55,6 +65,28 @@ local function Edge(paper, orient, fromDark, size, ...)
         ok = pcall(t.SetGradient, t, orient, fromDark and dark or clear, fromDark and clear or dark)
     end
     if not ok then t:Hide() end
+end
+
+-- Parchment, worn edges and a brown border on a frame made with
+-- BackdropTemplate.
+function OxedHub:Parchment(paper)
+    local base = paper:CreateTexture(nil, "BACKGROUND", nil, -3)
+    base:SetAllPoints()
+    base:SetColorTexture(0.86, 0.76, 0.56, 1)
+    local grain = paper:CreateTexture(nil, "BACKGROUND", nil, -2)
+    grain:SetAllPoints()
+    if not FirstAtlas(grain, { "QuestBG-Parchment" }) then
+        grain:SetTexture("Interface\\AchievementFrame\\UI-Achievement-Parchment-Horizontal")
+    end
+    Edge(paper, "HORIZONTAL", true, 40, "TOPLEFT", "BOTTOMLEFT")
+    Edge(paper, "HORIZONTAL", false, 40, "TOPRIGHT", "BOTTOMRIGHT")
+    Edge(paper, "VERTICAL", false, 34, "TOPLEFT", "TOPRIGHT")
+    Edge(paper, "VERTICAL", true, 34, "BOTTOMLEFT", "BOTTOMRIGHT")
+    if paper.SetBackdrop then
+        paper:SetBackdrop({ edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 14,
+            insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+        paper:SetBackdropBorderColor(0.35, 0.22, 0.1, 1)
+    end
 end
 
 function OxedHub:PageWindow(o)
@@ -130,23 +162,7 @@ function OxedHub:PageWindow(o)
     local paper = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
     paper:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -PAPER_TOP)
     paper:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -10, 24)
-    local base = paper:CreateTexture(nil, "BACKGROUND", nil, -3)
-    base:SetAllPoints()
-    base:SetColorTexture(0.86, 0.76, 0.56, 1)
-    local grain = paper:CreateTexture(nil, "BACKGROUND", nil, -2)
-    grain:SetAllPoints()
-    if not FirstAtlas(grain, { "QuestBG-Parchment" }) then
-        grain:SetTexture("Interface\\AchievementFrame\\UI-Achievement-Parchment-Horizontal")
-    end
-    Edge(paper, "HORIZONTAL", true, 40, "TOPLEFT", "BOTTOMLEFT")
-    Edge(paper, "HORIZONTAL", false, 40, "TOPRIGHT", "BOTTOMRIGHT")
-    Edge(paper, "VERTICAL", false, 34, "TOPLEFT", "TOPRIGHT")
-    Edge(paper, "VERTICAL", true, 34, "BOTTOMLEFT", "BOTTOMRIGHT")
-    if paper.SetBackdrop then
-        paper:SetBackdrop({ edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 14,
-            insets = { left = 3, right = 3, top = 3, bottom = 3 } })
-        paper:SetBackdropBorderColor(0.35, 0.22, 0.1, 1)
-    end
+    self:Parchment(paper)
     f.paper, f.paperTop = paper, PAPER_TOP
 
     if self.Sign then self:Sign(f) end
@@ -162,6 +178,41 @@ function OxedHub:InkText(parent, font, colour)
     local c = colour or self.INK.text
     fs:SetTextColor(c[1], c[2], c[3])
     return fs
+end
+
+-- An icon tab on the top bar, number i from the left. SetActive(on) lights it,
+-- SetCount(n) writes a number in its corner (none at 0).
+function OxedHub:PageTab(f, i, icon, label, onClick)
+    local t = CreateFrame("Button", nil, f)
+    t:SetSize(36, 36)
+    t:SetPoint("TOPLEFT", f, "TOPLEFT", 74 + (i - 1) * 46, -34)
+    t.icon = t:CreateTexture(nil, "ARTWORK")
+    t.icon:SetAllPoints()
+    t.icon:SetTexture(icon)
+    t.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    t.border = t:CreateTexture(nil, "OVERLAY")
+    t.border:SetSize(60, 60)
+    t.border:SetPoint("CENTER")
+    t.border:SetTexture("Interface\\Buttons\\UI-Quickslot2")
+    t.selected = t:CreateTexture(nil, "OVERLAY", nil, 2)
+    t.selected:SetPoint("TOPLEFT", -3, 3)
+    t.selected:SetPoint("BOTTOMRIGHT", 3, -3)
+    t.selected:SetTexture("Interface\\Buttons\\CheckButtonHilight")
+    t.selected:SetBlendMode("ADD")
+    t.selected:Hide()
+    t.count = t:CreateFontString(nil, "OVERLAY", "NumberFontNormal", 3)
+    t.count:SetPoint("BOTTOMRIGHT", -1, 2)
+    t:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    t:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine(label, 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    t:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    t:SetScript("OnClick", onClick)
+    function t:SetActive(on) self.selected:SetShown(on and true or false) end
+    function t:SetCount(n) self.count:SetText(n > 0 and tostring(n) or "") end
+    return t
 end
 
 -- The house's red button.

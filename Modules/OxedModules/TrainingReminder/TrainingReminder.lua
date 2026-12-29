@@ -699,10 +699,9 @@ end
 local function TabButton(parent, width, text, onClick, height)
     return OxedHub.UIComponents.Button.CreateTab(parent, width, text, onClick, height or 28)
 end
-local RedButton = TabButton
 
-local function ScrollBar(f, top, height, onScroll)
-    return OxedHub.UIComponents.Scroll.CreateMinimalBar(f, top, height, onScroll)
+local function ScrollBar(f, top, height, onScroll, right)
+    return OxedHub.UIComponents.Scroll.CreateMinimalBar(f, top, height, onScroll, right)
 end
 
 -- A thin dark frame round a spell icon, the way the game's own lists draw
@@ -781,7 +780,7 @@ local function BuildCard()
         end
     end
     card:SetScript("OnClick", Clicked)
-    -- The same ornate frame as the list window; the title sits on its banner.
+    -- The ornate OxedHub frame; the title sits on its banner.
     card.setTitle = OrnateShell(card, L["Learn at your trainer"])
     local close = CreateFrame("Button", nil, card, "UIPanelCloseButton")
     close:SetScale(0.8)
@@ -1055,22 +1054,23 @@ end
 
 -- ── The list ────────────────────────────────────────────────────────────────
 
--- Looks like the other OxedHub windows (Hunter Pets, Leveling Finds): the
--- ornate frame, red tab buttons, two-line rows with a big icon.
+-- The new look (Core\PageWindow.lua): the game's portrait window, icon tabs
+-- and a gear on the top bar, two-line rows in ink on a parchment page.
 
-local WIN_W, WIN_H = 640, 560
-local LIST_TOP = -112        -- where the first row starts
+local WIN_W, WIN_H = 640, 604
+local LIST_TOP = -148        -- where the first row starts
+local INK, CODE = OxedHub.INK, OxedHub.INK_CODE
 local LIST_ROW = 40
 local TABS = {
-    { key = "all",     label = "All",            width = 86 },
-    { key = "ready",   label = "Ready to learn", width = 146 },
-    { key = "soon",    label = "Coming soon",    width = 136 },
-    { key = "other",   label = "Other",          width = 100 },
-    { key = "ignored", label = "Ignored",        width = 104 },
+    { key = "all",     label = "All",            icon = "INV_Misc_Book_09" },
+    { key = "ready",   label = "Ready to learn", icon = "INV_Misc_Coin_01" },
+    { key = "soon",    label = "Coming soon",    icon = "INV_Misc_PocketWatch_01" },
+    { key = "other",   label = "Other",          icon = "INV_Sword_04" },
+    { key = "ignored", label = "Ignored",        icon = "Spell_Nature_Sleep" },
 }
 
 local function VisibleRows()
-    return math.floor((WIN_H + LIST_TOP - 40) / LIST_ROW)
+    return math.floor((WIN_H + LIST_TOP - 54) / LIST_ROW)
 end
 
 local function TabCount(key)
@@ -1133,11 +1133,11 @@ local function SourceText(item, level)
     else
         text = L["Trainer, level %d"]:format(item.level)
     end
-    if item.level > level then text = "|cffff8040" .. text .. "|r" end
+    if item.level > level then text = CODE.warn .. text .. "|r" end
     if item.ignored then
-        text = text .. "   |cff888888" .. L["ignored"] .. "|r"
+        text = text .. "   " .. CODE.dull .. L["ignored"] .. "|r"
     elseif item.isNew then
-        text = text .. "   |cff40ff40" .. L["new ability"] .. "|r"
+        text = text .. "   " .. CODE.good .. L["new ability"] .. "|r"
     end
     return text
 end
@@ -1145,9 +1145,9 @@ end
 local function RefreshTabs()
     local tab = settings.tab or "all"
     for _, b in ipairs(window.tabs) do
-        local count = TabCount(b.key)
-        b:SetLabel(L[b.textKey] .. (count > 0 and (" (" .. count .. ")") or ""))
+        b:SetCount(TabCount(b.key))
         b:SetActive(b.key == tab)
+        if b.key == tab then window.heading:SetText(L[b.textKey]) end
     end
 end
 
@@ -1156,13 +1156,13 @@ local function RefreshSummary()
     local text
     if #available > 0 then
         local have = MoneyText(money)
-        if money < totalCost then have = "|cffff6060" .. have .. "|r" end
+        if money < totalCost then have = CODE.bad .. have .. "|r" end
         text = L["%d to learn, %s in all. You have %s"]:format(#available, MoneyText(totalCost), have)
     else
         text = L["Nothing to learn from your trainer right now."]
     end
     if discount.pct > 0 then
-        text = text .. "\n|cff40ff40" .. L["%d%% off at the trainers of %s (Honored)"]:format(discount.pct, discount.name or "?") .. "|r"
+        text = text .. "\n" .. CODE.good .. L["%d%% off at the trainers of %s (Honored)"]:format(discount.pct, discount.name or "?") .. "|r"
     end
     window.summary:SetText(text)
 end
@@ -1192,13 +1192,13 @@ UpdateWindow = function()
             row.title:SetPoint("LEFT", row, "LEFT", 6, 0)
             row.title:SetPoint("RIGHT", row.cost, "LEFT", -8, 0)
             if item.quiet then
-                row.title:SetText("|cff999999" .. item.header .. "|r")
+                row.title:SetText(CODE.dull .. item.header .. "|r")
                 row.line:Hide()
             elseif item.notice then
-                row.title:SetText("|cffffd100!|r  " .. item.header)
+                row.title:SetText(CODE.bad .. "!|r  " .. item.header)
                 row.line:Hide()
             else
-                row.title:SetText("|cffffd100" .. item.header .. "|r")
+                row.title:SetText(CODE.warn .. item.header .. "|r")
                 row.line:Show()
             end
             row:Show()
@@ -1213,16 +1213,16 @@ UpdateWindow = function()
             row.title:ClearAllPoints()
             row.title:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 10, -1)
             row.title:SetPoint("RIGHT", row.cost, "LEFT", -8, 0)
-            local colour = item.ignored and "|cff888888" or (item.isNew and "|cff40ff40" or "|cffffffff")
+            local colour = item.ignored and CODE.dull or (item.isNew and CODE.good or CODE.text)
             local rank = SpellRank(item.id)
-            row.title:SetText(colour .. item.name .. "|r" .. (rank and ("  |cff999999" .. rank .. "|r") or ""))
+            row.title:SetText(colour .. item.name .. "|r" .. (rank and ("  " .. CODE.label .. rank .. "|r") or ""))
             row.sub:SetText(SourceText(item, level))
             if item.quest then
-                row.cost:SetText("|cffffd100" .. L["class quest"] .. "|r")
+                row.cost:SetText(CODE.warn .. L["class quest"] .. "|r")
             elseif item.cost > money then
-                row.cost:SetText("|cffff6060" .. MoneyText(item.cost) .. "|r")
+                row.cost:SetText(CODE.bad .. MoneyText(item.cost) .. "|r")
             elseif item.baseCost and item.cost < item.baseCost then
-                row.cost:SetText("|cff40ff40" .. MoneyText(item.cost) .. "|r")
+                row.cost:SetText(CODE.good .. MoneyText(item.cost) .. "|r")
             else
                 row.cost:SetText(MoneyText(item.cost))
             end
@@ -1273,66 +1273,54 @@ local function RowTooltip(self)
 end
 
 local function BuildWindow()
-    local f = CreateFrame("Frame", "OxedHubTrainingReminderFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local f = OxedHub:PageWindow({
+        name = "OxedHubTrainingReminderFrame",
+        title = L["Training Reminder"], icon = "Interface\\Icons\\INV_Misc_Book_09",
+        width = WIN_W, height = WIN_H,
+        config = settings, prefix = "win",
+        onGear = function() ShowOptions() end,
+    })
     window = f
-    f:Hide()
-    f:SetSize(WIN_W, WIN_H)
-    f:SetFrameStrata("DIALOG")
-    f:SetClampedToScreen(true)
-    f:EnableMouse(true)
-    f:SetMovable(true)
-    f:RegisterForDrag("LeftButton")
-    f:SetScript("OnDragStart", f.StartMoving)
-    f:SetScript("OnDragStop", function(self)
-        self:StopMovingOrSizing()
-        local point, _, _, x, y = self:GetPoint(1)
-        settings.winPoint, settings.winX, settings.winY = point, x, y
-    end)
-    f:SetPoint(settings.winPoint or "CENTER", UIParent, settings.winPoint or "CENTER", settings.winX or 0, settings.winY or 0)
-    OrnateShell(f, L["Training Reminder"])
-    f.CloseButton = CreateFrame("Button", nil, f, "UIPanelCloseButton")
-    f.CloseButton:SetPoint("TOPRIGHT", f, "TOPRIGHT", -3, -3)
-    f.CloseButton:SetScript("OnClick", function() f:Hide() end)
-    if UISpecialFrames then table.insert(UISpecialFrames, "OxedHubTrainingReminderFrame") end
+    local paper = f.paper
 
     f.tabs = {}
-    local tabX = 18
     for i, tab in ipairs(TABS) do
-        local b = TabButton(f, tab.width, L[tab.label], function()
+        local b = OxedHub:PageTab(f, i, "Interface\\Icons\\" .. tab.icon, L[tab.label], function()
             settings.tab = tab.key
             scroll = 0
             UpdateWindow()
         end)
-        b:SetPoint("TOPLEFT", tabX, -34)
-        tabX = tabX + tab.width + 6
         b.key, b.textKey = tab.key, tab.label
         f.tabs[i] = b
     end
 
-    local opt = RedButton(f, 80, L["Options"], function() ShowOptions() end)
-    opt:SetPoint("TOPRIGHT", -24, -74)
-    local test = RedButton(f, 80, L["Test"], function() Remind("test") end)
-    test:SetPoint("RIGHT", opt, "LEFT", -6, 0)
+    local test = OxedHub:PageButton(paper, 90, L["Test"], function() Remind("test") end)
+    test:SetPoint("TOPRIGHT", paper, "TOPRIGHT", -16, -14)
 
-    f.summary = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.summary:SetPoint("TOPLEFT", 24, -80)
-    f.summary:SetPoint("RIGHT", test, "LEFT", -10, 0)
-    f.summary:SetJustifyH("LEFT")
+    f.heading = OxedHub:InkText(paper, "GameFontNormalLarge")
+    f.heading:SetPoint("TOPLEFT", paper, "TOPLEFT", 16, -12)
+    f.heading:SetPoint("TOPRIGHT", paper, "TOPRIGHT", -116, -12)
+    f.summary = OxedHub:InkText(paper, "GameFontHighlightSmall")
+    f.summary:SetPoint("TOPLEFT", paper, "TOPLEFT", 16, -33)
+    f.summary:SetPoint("TOPRIGHT", paper, "TOPRIGHT", -116, -33)
+    f.summary:SetWordWrap(true)
     f.summary:SetSpacing(2)
 
-    f.empty = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    f.empty:SetPoint("TOP", 0, LIST_TOP - 60)
+    f.empty = OxedHub:InkText(paper, "GameFontNormal", INK.dull)
+    f.empty:SetPoint("TOP", f, "TOP", 0, LIST_TOP - 60)
     f.empty:SetWidth(WIN_W - 80)
+    f.empty:SetWordWrap(true)
+    f.empty:SetJustifyH("CENTER")
     f.empty:Hide()
 
     -- The game's minimal scroll bar beside the rows; the mouse wheel moves it too.
     local count = VisibleRows()
-    f.bar = ScrollBar(f, LIST_TOP, count * LIST_ROW - 2, function(value)
+    f.bar = ScrollBar(paper, LIST_TOP + f.paperTop, count * LIST_ROW - 2, function(value)
         if value ~= scroll then
             scroll = value
             UpdateWindow()
         end
-    end)
+    end, -6)
 
     local function Wheel(_, delta)
         scroll = scroll - delta * 3
@@ -1343,39 +1331,34 @@ local function BuildWindow()
 
     f.rows = {}
     for i = 1, count do
-        local row = CreateFrame("Button", nil, f)
+        local row = CreateFrame("Button", nil, paper)
         row:SetHeight(LIST_ROW - 2)
-        row:SetPoint("TOPLEFT", f, "TOPLEFT", 18, LIST_TOP - (i - 1) * LIST_ROW)
-        row:SetPoint("TOPRIGHT", f, "TOPRIGHT", -24, LIST_TOP - (i - 1) * LIST_ROW)
+        row:SetPoint("TOPLEFT", f, "TOPLEFT", 20, LIST_TOP - (i - 1) * LIST_ROW)
+        row:SetPoint("TOPRIGHT", f, "TOPRIGHT", -34, LIST_TOP - (i - 1) * LIST_ROW)
         row:RegisterForClicks("RightButtonUp")
         row:EnableMouseWheel(true)
         row:SetScript("OnMouseWheel", Wheel)
         row.bg = row:CreateTexture(nil, "BACKGROUND")
         row.bg:SetAllPoints()
-        row.bg:SetColorTexture(1, 1, 1, i % 2 == 0 and 0.04 or 0.08)
+        row.bg:SetColorTexture(0.35, 0.22, 0.1, i % 2 == 0 and 0.05 or 0.11)
         local shine = row:CreateTexture(nil, "HIGHLIGHT")
         shine:SetAllPoints()
-        shine:SetColorTexture(1, 1, 1, 0.06)
-        -- A thin gold line under a section's name.
+        shine:SetColorTexture(1, 0.9, 0.6, 0.25)
+        -- A thin brown line under a section's name.
         row.line = row:CreateTexture(nil, "ARTWORK")
-        row.line:SetColorTexture(1, 1, 1, 0.12)
+        row.line:SetColorTexture(0.35, 0.22, 0.1, 0.4)
         row.line:SetHeight(1)
         row.line:SetPoint("BOTTOMLEFT", 4, 6)
         row.line:SetPoint("BOTTOMRIGHT", -4, 6)
         row.edge, row.icon = IconFrame(row, 30)
         row.edge:SetPoint("LEFT", 4, 0)
-        row.cost = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        row.cost = OxedHub:InkText(row, "GameFontHighlight")
         row.cost:SetPoint("RIGHT", -8, 0)
         row.cost:SetJustifyH("RIGHT")
-        row.title = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        row.title:SetJustifyH("LEFT")
-        if row.title.SetWordWrap then row.title:SetWordWrap(false) end
-        row.sub = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.title = OxedHub:InkText(row, "GameFontNormal")
+        row.sub = OxedHub:InkText(row, "GameFontHighlightSmall", INK.label)
         row.sub:SetPoint("BOTTOMLEFT", row.icon, "BOTTOMRIGHT", 10, 1)
         row.sub:SetPoint("RIGHT", row.cost, "LEFT", -8, 0)
-        row.sub:SetJustifyH("LEFT")
-        row.sub:SetTextColor(0.75, 0.75, 0.75)
-        if row.sub.SetWordWrap then row.sub:SetWordWrap(false) end
         row:SetScript("OnClick", function(self)
             local entry = self.entry
             if not entry then return end
@@ -1388,10 +1371,10 @@ local function BuildWindow()
         f.rows[i] = row
     end
 
-    local hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    hint:SetPoint("BOTTOMLEFT", 22, 14)
-    hint:SetPoint("BOTTOMRIGHT", -22, 14)
-    hint:SetJustifyH("LEFT")
+    local hint = OxedHub:InkText(paper, "GameFontHighlightSmall", INK.label)
+    hint:SetPoint("BOTTOMLEFT", 16, 10)
+    hint:SetPoint("BOTTOMRIGHT", -16, 10)
+    hint:SetWordWrap(true)
     hint:SetText(L["Green is a new ability. Right-click a spell to stop the reminders about it."])
 
     f:SetScript("OnShow", function()
@@ -1407,6 +1390,7 @@ ShowWindow = function()
     end
     if not window then BuildWindow() end
     window:Show()
+    window:Raise()   -- it can be opened from the panel beside the spellbook
 end
 
 -- ── Beside the spellbook ────────────────────────────────────────────────────
@@ -1579,7 +1563,7 @@ local function DrawSide()
     local money = Money()
     if #available > 0 then
         local have = MoneyText(money)
-        if money < totalCost then have = "|cffff6060" .. have .. "|r" end
+        if money < totalCost then have = CODE.bad .. have .. "|r" end
         side.summary:SetText(L["%d to learn, %s in all. You have %s"]:format(#available, MoneyText(totalCost), have))
     else
         side.summary:SetText(L["Nothing to learn from your trainer right now."])
@@ -1599,14 +1583,14 @@ local function DrawSide()
             row.mark:SetShown(item.current == true)
             row.line:Show()
             row.right:SetText("")
-            row.name:SetText((item.current and "|cffffd100" or "|cffc8a050") .. item.header .. "|r")
+            row.name:SetText((item.current and CODE.warn or CODE.label) .. item.header .. "|r")
             row:Show()
         elseif item.note then
             row.icon:Hide()
             row.mark:Hide()
             row.line:Hide()
             row.right:SetText("")
-            row.name:SetText("|cff888888" .. item.note .. "|r")
+            row.name:SetText(CODE.dull .. item.note .. "|r")
             row:Show()
         else
             local entry = item.entry
@@ -1617,14 +1601,14 @@ local function DrawSide()
             row.icon:SetDesaturated(not item.ready)
             row.icon:Show()
             local rank = SpellRank(entry.id)
-            local colour = item.ready and (entry.isNew and "|cff40ff40" or "|cffffffff") or "|cffaaaaaa"
-            row.name:SetText(colour .. entry.name .. "|r" .. (rank and ("  |cff888888" .. rank .. "|r") or ""))
+            local colour = item.ready and (entry.isNew and CODE.good or CODE.text) or CODE.dull
+            row.name:SetText(colour .. entry.name .. "|r" .. (rank and ("  " .. CODE.label .. rank .. "|r") or ""))
             if not item.ready then
-                row.right:SetText("|cffff8040" .. L["level %d"]:format(entry.level) .. "|r")
+                row.right:SetText(CODE.warn .. L["level %d"]:format(entry.level) .. "|r")
             elseif entry.quest then
-                row.right:SetText("|cffffd100" .. L["class quest"] .. "|r")
+                row.right:SetText(CODE.warn .. L["class quest"] .. "|r")
             elseif entry.cost > money then
-                row.right:SetText("|cffff6060" .. MoneyText(entry.cost) .. "|r")
+                row.right:SetText(CODE.bad .. MoneyText(entry.cost) .. "|r")
             else
                 row.right:SetText(MoneyText(entry.cost))
             end
@@ -1640,7 +1624,11 @@ local function BuildSide()
     f:SetSize(SIDE_W, 480)
     f:SetClampedToScreen(true)
     f:EnableMouse(true)
-    OrnateShell(f, L["Training Reminder"])
+    OxedHub:Parchment(f)
+    local title = OxedHub:InkText(f, "GameFontNormal")
+    title:SetPoint("TOPLEFT", 14, -10)
+    title:SetPoint("TOPRIGHT", -34, -10)
+    title:SetText(L["Training Reminder"])
     local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
     close:SetScale(0.8)
     close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -2, -2)
@@ -1649,10 +1637,10 @@ local function BuildSide()
         f:Hide()
     end)
 
-    f.summary = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.summary:SetPoint("TOPLEFT", 14, -28)
-    f.summary:SetPoint("TOPRIGHT", -14, -28)
-    f.summary:SetJustifyH("LEFT")
+    f.summary = OxedHub:InkText(f, "GameFontHighlightSmall", INK.label)
+    f.summary:SetPoint("TOPLEFT", 14, -30)
+    f.summary:SetPoint("TOPRIGHT", -14, -30)
+    f.summary:SetWordWrap(true)
 
     local function Wheel(_, delta)
         sideScroll = sideScroll - delta * 3
@@ -1672,13 +1660,13 @@ local function BuildSide()
         row:SetScript("OnMouseWheel", Wheel)
         local shine = row:CreateTexture(nil, "HIGHLIGHT")
         shine:SetAllPoints()
-        shine:SetColorTexture(1, 1, 1, 0.06)
-        -- The open page's name gets a soft light band.
+        shine:SetColorTexture(1, 0.9, 0.6, 0.25)
+        -- The open page's name gets a soft dark band.
         row.mark = row:CreateTexture(nil, "BACKGROUND")
         row.mark:SetAllPoints()
-        row.mark:SetColorTexture(1, 1, 1, 0.07)
+        row.mark:SetColorTexture(0.35, 0.22, 0.1, 0.14)
         row.line = row:CreateTexture(nil, "ARTWORK")
-        row.line:SetColorTexture(1, 1, 1, 0.12)
+        row.line:SetColorTexture(0.35, 0.22, 0.1, 0.4)
         row.line:SetHeight(1)
         row.line:SetPoint("BOTTOMLEFT", 2, 1)
         row.line:SetPoint("BOTTOMRIGHT", -2, 1)
@@ -1686,14 +1674,12 @@ local function BuildSide()
         row.icon:SetSize(20, 20)
         row.icon:SetPoint("LEFT", 2, 0)
         row.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-        row.right = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.right = OxedHub:InkText(row, "GameFontHighlightSmall")
         row.right:SetPoint("RIGHT", -2, 0)
         row.right:SetJustifyH("RIGHT")
-        row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.name = OxedHub:InkText(row, "GameFontHighlightSmall")
         row.name:SetPoint("LEFT", 28, 0)
         row.name:SetPoint("RIGHT", row.right, "LEFT", -6, 0)
-        row.name:SetJustifyH("LEFT")
-        if row.name.SetWordWrap then row.name:SetWordWrap(false) end
         row:SetScript("OnClick", function(self, mouse)
             if mouse == "RightButton" and self.entry then
                 settings.ignored[self.entry.id] = (not settings.ignored[self.entry.id]) or nil
@@ -1710,10 +1696,10 @@ local function BuildSide()
         f.rows[i] = row
     end
 
-    local hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    local hint = OxedHub:InkText(f, "GameFontHighlightSmall", INK.label)
     hint:SetPoint("BOTTOMLEFT", 14, 12)
     hint:SetPoint("BOTTOMRIGHT", -14, 12)
-    hint:SetJustifyH("LEFT")
+    hint:SetWordWrap(true)
     hint:SetText(L["Click: the full list. Right-click a spell: ignore it."])
 end
 
@@ -2143,8 +2129,8 @@ loginFrame:SetScript("OnEvent", function(self)
     OxedHub.ModuleAPI:Register({
         id       = "trainingreminder",
         name     = "Training Reminder",
-        version  = "1.3.5",
-        updated  = 20261112.7,
+        version  = "1.4.0",
+        updated  = 20261229,
         added    = 20261111,
         author   = "Oxed",
         category = "character",
@@ -2156,6 +2142,7 @@ loginFrame:SetScript("OnEvent", function(self)
         defaults = DEFAULTS,
 
         OnOptionsShow = function() ShowOptions() end,
+        OnOpen = function() if window and window:IsShown() then window:Hide() else ShowWindow() end end,
 
         OnEnable = function(_, cfg)
             settings = cfg

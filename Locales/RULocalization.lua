@@ -821,7 +821,7 @@ L["ANIM_PLAY"] = "Запуск"
 L["ANIM_STOP"] = "Стоп"
 L["ANIM_SAVE"] = "Сохранить анимацию"
 
-L["RELEASE_TITLE"] = "Релиз 2.5.17"
+L["RELEASE_TITLE"] = "Релиз 2.5.18"
 L["RELEASE_SUBTITLE"] = "Что нового в этом обновлении"
 L["ANIM_CUSTOM_TITLE"] = "Собственные анимации"
 L["ANIM_CUSTOM_DESC"] = "Управляйте своей библиотекой анимаций здесь. Используйте кнопку Добавить анимацию для настройки кастомных спрайт-листов."
@@ -7704,3 +7704,7 @@ L["Quality of Life: in a delve, a power can be taken for you when it is the only
 L["Experience Bar: a bar that shows up when your Delver's Journey goes up, with how much you gained. Off until you tick it in its options."] = "Полоса опыта: полоска, которая появляется при росте прогресса вылазок и показывает, сколько прибавилось. Включается в её настройках."
 L["•  This Week: vault, delves, factions and raids in one window."] = "•  This Week: хранилище, вылазки и рейды в одном окне."
 L["•  Housing: a clock, decor search and a way home."] = "•  Жильё: часы, поиск декора и дорога домой."
+
+-- What's New 2.5.18
+L["Training Reminder has the new look: a portrait window with icon tabs on a parchment page, the panel beside the spellbook to match, and an Open button on its card. /oxtrain"] = "Training Reminder в новом виде: окно с портретом, вкладки-иконки и страница-пергамент, в том же виде панель у книги заклинаний, а на карточке модуля кнопка открытия. /oxtrain"
+L["•  Training Reminder: a new look, in Forever."] = "•  Training Reminder: новый вид, для Forever."

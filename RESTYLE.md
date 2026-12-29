@@ -7,6 +7,8 @@ buttons, and an Open button plus a breathing icon on the module card
 
 A new window gets this look from `OxedHub:PageWindow` (`Core\PageWindow.lua`):
 portrait window, gear, parchment, ink text, red buttons and a choice menu.
+`OxedHub:PageTab` makes the icon tabs; `OxedHub:Parchment` puts the page on a
+small panel that is not a window of its own.
 
 Only modules with a window of their own need this. Modules that are only a
 bar, an icon, an alert or a tooltip line use the shared options window and
@@ -22,13 +24,13 @@ Legend: ✅ done · 🔜 next · ⬜ to do
 | Hunter Pets | Forever | OxedHubHunterPetsWindow | ✅ (My pet and the beast card still dark) | ✅ |
 | Group Finder | Forever | OxedHubGroupFinderFrame | ✅ (invite popup still dark) | ✅ |
 | Leveling Finds | Forever | OxedHubLevelingFindsWindow | ✅ (class menu still dark) | ✅ |
-| Training Reminder | Forever | OxedHubTrainingReminderFrame, …Spellbook | 🔜 | ⬜ |
+| Training Reminder | Forever | OxedHubTrainingReminderFrame, …Spellbook | ✅ (card on screen and Train All question still dark) | ✅ |
 
 ## Both clients
 
 | Module | Window | New look | Open button |
 |---|---|---|---|
-| AddOn Manager | OxedHubAddonManager | ⬜ | ✅ |
+| AddOn Manager | OxedHubAddonManager | 🔜 | ✅ |
 | Teleports | (its own panel) | ⬜ | ✅ |
 | Gold Stock | OxedHubGoldStockWindow | ⬜ | ✅ |
 | Currencies | OxedHubCurrencies | ⬜ | ⬜ |

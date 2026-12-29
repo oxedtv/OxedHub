@@ -70,6 +70,12 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.5.18",
+        lines = {
+            { "CHANGED", "Training Reminder has the new look: a portrait window with icon tabs on a parchment page, the panel beside the spellbook to match, and an Open button on its card. /oxtrain", "forever" },
+        },
+    },
+    {
         version = "2.5.17",
         lines = {
             { "NEW", "This Week: a new module. One window with your Great Vault, bountiful delves, keys and crests, factions, weekly tasks and raid lockouts, and your other characters as they were when they last logged out. /oxweek", "midnight" },
