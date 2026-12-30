@@ -18,16 +18,20 @@ local DEFAULTS = {
     enabled       = false,  -- off until the player switches it on
     allCharacters = false,  -- switch addons for every character, not only this one
     minimapButton = true,   -- its own icon on the minimap while switched on
+    -- winPoint, winX and winY appear once the window has been moved
     -- sets and collapsed are tables, made in BindSettings
 }
 
 local ROW_H, ROWS = 22, 20
+local WIDTH = 660
+local LIST_TOP, FOOTER = 12, 44  -- on the page: above and below the rows
 local SELF = addonName       -- never switched off by "all off" or a set
 
 local settings
 local optionsWindow
 local window
 local minimapIcon, MinimapIcon   -- MinimapIcon is defined above the login code
+local ShowOptions                -- defined after the window, whose gear opens it
 local loadedAtStart = {}         -- addon -> was it enabled when the UI loaded
 
 local GetNum      = C_AddOns and C_AddOns.GetNumAddOns or GetNumAddOns
@@ -170,7 +174,7 @@ local function Status(a)
     if a.reason and a.reason ~= "" and a.reason ~= "DISABLED" then
         return "|cffff6060" .. (_G["ADDON_" .. a.reason] or a.reason) .. "|r"
     end
-    return "|cffffd100" .. L["Reload needed"] .. "|r"
+    return "|cffff9933" .. L["Reload needed"] .. "|r"
 end
 
 -- ── Sets ───────────────────────────────────────────────────────────────────
@@ -195,63 +199,28 @@ end
 -- ── The window ─────────────────────────────────────────────────────────────
 
 local function Build()
-    local w = CreateFrame("Frame", "OxedHubAddonManager", UIParent, "BackdropTemplate")
-    w:SetSize(560, 120 + ROWS * ROW_H)
-    w:SetPoint("CENTER")
-    w:SetFrameStrata("DIALOG")
-    w:SetToplevel(true)
-    w:SetClampedToScreen(true)
-    w:EnableMouse(true)
-    w:SetMovable(true)
-    w:RegisterForDrag("LeftButton")
-    w:SetScript("OnDragStart", w.StartMoving)
-    w:SetScript("OnDragStop", w.StopMovingOrSizing)
-    w:Hide()
-    tinsert(UISpecialFrames, "OxedHubAddonManager")
-
-    local Panel = OxedHub.UIComponents and OxedHub.UIComponents.Panel
-    if Panel and Panel.ApplyOrnateFrame then
-        Panel.ApplyOrnateFrame(w, L["AddOn Manager"], 0.96)
-    else
-        w:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
-            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 16,
-            insets = { left = 4, right = 4, top = 4, bottom = 4 } })
-        w:SetBackdropColor(0.1, 0.095, 0.085, 0.96)
-    end
-    local okClose, close = pcall(CreateFrame, "Button", nil, w, "UIPanelCloseButton")
-    if okClose and close then
-        close:SetPoint("TOPRIGHT", w, "TOPRIGHT", -3, -3)
-        close:SetScript("OnClick", function() w:Hide() end)
-    end
+    local w = OxedHub:PageWindow({
+        name = "OxedHubAddonManager", title = L["AddOn Manager"], icon = "Interface\\Icons\\INV_Misc_Gear_01",
+        width = WIDTH, height = 84 + 24 + LIST_TOP + ROWS * ROW_H + FOOTER,
+        config = settings, prefix = "win",
+        onGear = function() ShowOptions() end,
+    })
+    local paper = w.paper
 
     local offset, rows, list = 0, {}, {}
     local Draw
 
-    -- ⚠ SetAutoFocus(false) first thing: a new EditBox takes the keyboard.
-    local okSearch, search = pcall(CreateFrame, "EditBox", nil, w, "SearchBoxTemplate")
-    if not okSearch or not search then search = CreateFrame("EditBox", nil, w, "InputBoxTemplate") end
-    search:SetAutoFocus(false)
-    search:SetSize(200, 20)
-    search:SetPoint("TOPLEFT", w, "TOPLEFT", 24, -32)
-    search:HookScript("OnTextChanged", function() offset = 0 Draw() end)
-    search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-    search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    -- On the top bar: search, whose addons, and the saved sets.
+    local search = OxedHub:PageSearch(w, 180, function() offset = 0 Draw() end)
+    search:SetPoint("TOPLEFT", w, "TOPLEFT", 82, -42)
 
-    local function Button(text, width, onClick)
-        local b = CreateFrame("Button", nil, w, "UIPanelButtonTemplate")
-        b:SetSize(width, 22)
-        b:SetText(text)
-        b:SetScript("OnClick", onClick)
-        return b
-    end
-
-    local scope = Button("", 150, function()
+    local scope = OxedHub:PageButton(w, 150, "", function()
         settings.allCharacters = not settings.allCharacters
         Draw()
     end)
     scope:SetPoint("LEFT", search, "RIGHT", 12, 0)
 
-    local sets = Button(L["Sets"], 80, nil)
+    local sets = OxedHub:PageButton(w, 90, L["Sets"], nil)
     sets:SetPoint("LEFT", scope, "RIGHT", 6, 0)
     sets:SetScript("OnClick", function(self)
         if not (MenuUtil and MenuUtil.CreateContextMenu) then return end
@@ -275,11 +244,31 @@ local function Build()
         end)
     end)
 
+    -- Under the list. The count makes room while a new set is being named.
+    local allOn = OxedHub:PageButton(paper, 90, L["All on"], function()
+        for _, a in ipairs((ReadAddons())) do SetEnabled(a.name, true) end
+        Commit()
+        Draw()
+    end)
+    allOn:SetPoint("BOTTOMLEFT", paper, "BOTTOMLEFT", 14, 11)
+    local allOff = OxedHub:PageButton(paper, 90, L["All off"], function()
+        for _, a in ipairs((ReadAddons())) do SetEnabled(a.name, false) end
+        Commit()
+        Draw()
+    end)
+    allOff:SetPoint("LEFT", allOn, "RIGHT", 6, 0)
+    local reload = OxedHub:PageButton(paper, 130, L["Reload UI"], function() ReloadUI() end)
+    reload:SetPoint("BOTTOMRIGHT", paper, "BOTTOMRIGHT", -14, 11)
+    local count = OxedHub.OnPaper(paper:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"))
+    count:SetPoint("LEFT", allOff, "RIGHT", 12, 0)
+    count:SetPoint("RIGHT", reload, "LEFT", -12, 0)
+    count:SetJustifyH("LEFT")
+
     -- The name for a new set, typed in a small box that appears on demand.
-    local setBox = CreateFrame("EditBox", nil, w, "InputBoxTemplate")
+    local setBox = CreateFrame("EditBox", nil, paper, "InputBoxTemplate")
     setBox:SetAutoFocus(false)
     setBox:SetSize(160, 20)
-    setBox:SetPoint("TOPRIGHT", w, "TOPRIGHT", -30, -58)
+    setBox:SetPoint("RIGHT", reload, "LEFT", -12, 0)
     setBox:SetMaxLetters(40)
     setBox:Hide()
     setBox:SetScript("OnEnterPressed", function(self)
@@ -291,22 +280,25 @@ local function Build()
     end)
     setBox:SetScript("OnEscapePressed", function(self) self:SetText("") self:ClearFocus() self:Hide() end)
     setBox:SetScript("OnEditFocusLost", function(self) self:Hide() end)
-    local setLabel = setBox:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    setBox:SetScript("OnShow", function() count:Hide() end)
+    setBox:SetScript("OnHide", function() count:Show() end)
+    local setLabel = OxedHub.OnPaper(setBox:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"))
     setLabel:SetPoint("RIGHT", setBox, "LEFT", -8, 0)
     setLabel:SetText(L["New set name:"])
     w.setBox = setBox
 
     -- Rows
     for i = 1, ROWS do
-        local row = CreateFrame("Button", nil, w)
-        row:SetSize(w:GetWidth() - 48, ROW_H)
-        row:SetPoint("TOPLEFT", w, "TOPLEFT", 24, -84 - (i - 1) * ROW_H)
+        local row = CreateFrame("Button", nil, paper)
+        row:SetHeight(ROW_H)
+        row:SetPoint("TOPLEFT", paper, "TOPLEFT", 12, -LIST_TOP - (i - 1) * ROW_H)
+        row:SetPoint("TOPRIGHT", paper, "TOPRIGHT", -30, -LIST_TOP - (i - 1) * ROW_H)
         row:RegisterForClicks("LeftButtonUp")
         row.highlight = row:CreateTexture(nil, "HIGHLIGHT")
         row.highlight:SetAllPoints()
-        row.highlight:SetColorTexture(1, 1, 1, 0.06)
+        row.highlight:SetColorTexture(0.35, 0.2, 0.05, 0.14)
 
-        row.toggle = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        row.toggle = OxedHub.OnPaper(row:CreateFontString(nil, "OVERLAY", "GameFontNormal"))
         row.toggle:SetPoint("LEFT", 2, 0)
         row.toggle:SetWidth(14)
 
@@ -314,15 +306,17 @@ local function Build()
         row.check:SetSize(22, 22)
         row.check:SetPoint("LEFT", 16, 0)
 
-        row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        row.text = OxedHub.OnPaper(row:CreateFontString(nil, "OVERLAY", "GameFontHighlight"))
         row.text:SetPoint("LEFT", row.check, "RIGHT", 4, 0)
-        row.text:SetPoint("RIGHT", row, "RIGHT", -120, 0)
+        row.text:SetPoint("RIGHT", row, "RIGHT", -170, 0)
         row.text:SetJustifyH("LEFT")
         row.text:SetWordWrap(false)
 
-        row.status = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.status = OxedHub.OnPaper(row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"))
         row.status:SetPoint("RIGHT", -4, 0)
         row.status:SetJustifyH("RIGHT")
+        row.status:SetWidth(160)
+        row.status:SetWordWrap(false)
 
         row.check:SetScript("OnClick", function(self)
             local on = self:GetChecked() and true or false
@@ -362,30 +356,18 @@ local function Build()
         rows[i] = row
     end
 
-    local allOn = Button(L["All on"], 90, function()
-        for _, a in ipairs((ReadAddons())) do SetEnabled(a.name, true) end
-        Commit()
+    local bar = OxedHub.UIComponents.Scroll.CreateMinimalBar(paper, -LIST_TOP, ROWS * ROW_H, function(first)
+        if first == offset then return end
+        offset = first
         Draw()
-    end)
-    allOn:SetPoint("BOTTOMLEFT", w, "BOTTOMLEFT", 24, 16)
-    local allOff = Button(L["All off"], 90, function()
-        for _, a in ipairs((ReadAddons())) do SetEnabled(a.name, false) end
-        Commit()
-        Draw()
-    end)
-    allOff:SetPoint("LEFT", allOn, "RIGHT", 6, 0)
-    local reload = Button(L["Reload UI"], 120, function() ReloadUI() end)
-    reload:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -24, 16)
-    local count = w:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    count:SetPoint("LEFT", allOff, "RIGHT", 12, 0)
-    count:SetPoint("RIGHT", reload, "LEFT", -12, 0)
-    count:SetJustifyH("LEFT")
+    end, -12)
 
     local view = {}
     Draw = function()
         if not w:IsShown() then return end
         view, list = BuildRows(search:GetText())
         offset = math.max(0, math.min(offset, #view - ROWS))
+        bar:Sync(offset, math.max(0, #view - ROWS), ROWS, #view)
         scope:SetText(settings.allCharacters and L["All characters"] or L["This character"])
         for i = 1, ROWS do
             local row, data = rows[i], view[i + offset]
@@ -421,7 +403,7 @@ local function Build()
         for _, a in ipairs(list) do if a.enabled then on = on + 1 end end
         local needed = ReloadNeeded(list)
         count:SetText((L["%d of %d addons on"]):format(on, #list)
-            .. (needed and ("   |cffffd100" .. L["Reload to apply the changes."] .. "|r") or ""))
+            .. (needed and ("   |cffff9933" .. L["Reload to apply the changes."] .. "|r") or ""))
         reload:SetAlpha(needed and 1 or 0.6)
     end
     w.Draw = Draw
@@ -447,7 +429,7 @@ end
 
 -- ── Options and registration ───────────────────────────────────────────────
 
-local function ShowOptions()
+ShowOptions = function()
     local API = OxedHub.ModuleAPI
     if not API or not settings then return end
     if not optionsWindow then
@@ -515,8 +497,8 @@ loginFrame:SetScript("OnEvent", function(self)
     OxedHub.ModuleAPI:Register({
         id       = "addonmanager",
         name     = "AddOn Manager",
-        version  = "1.0.0",
-        updated  = 20261025.12,  -- new
+        version  = "1.1.0",
+        updated  = 20261230,  -- the new look, and a scroll bar
         author   = "Oxed",
         category = "character",
         keywords = { "addon", "addons", "manager", "enable", "disable", "set", "profile", "reload" },

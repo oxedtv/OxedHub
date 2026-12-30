@@ -8,7 +8,10 @@ buttons, and an Open button plus a breathing icon on the module card
 A new window gets this look from `OxedHub:PageWindow` (`Core\PageWindow.lua`):
 portrait window, gear, parchment, ink text, red buttons and a choice menu.
 `OxedHub:PageTab` makes the icon tabs; `OxedHub:Parchment` puts the page on a
-small panel that is not a window of its own.
+small panel that is not a window of its own. `PageSearch` and `PageCheck` make
+the search box and tick boxes. A label whose text carries colour codes (class
+colours, translated strings) goes through `OxedHub.OnPaper(fontString)`, which
+turns bright colours into inks; never call `SetFontObject` on it afterwards.
 
 Only modules with a window of their own need this. Modules that are only a
 bar, an icon, an alert or a tooltip line use the shared options window and
@@ -30,11 +33,11 @@ Legend: ✅ done · 🔜 next · ⬜ to do
 
 | Module | Window | New look | Open button |
 |---|---|---|---|
-| AddOn Manager | OxedHubAddonManager | 🔜 | ✅ |
-| Teleports | (its own panel) | ⬜ | ✅ |
-| Gold Stock | OxedHubGoldStockWindow | ⬜ | ✅ |
-| Currencies | OxedHubCurrencies | ⬜ | ⬜ |
-| Reputations | OxedHubReputations | ⬜ | ⬜ |
+| AddOn Manager | OxedHubAddonManager | ✅ | ✅ |
+| Teleports | (its own panel) | 🔜 | ✅ |
+| Gold Stock | OxedHubGoldStockWindow, …Export | ✅ | ✅ |
+| Currencies | OxedHubCurrencies | ✅ (goal popup is the game's own) | ✅ |
+| Reputations | OxedHubReputations | ✅ | ✅ |
 | Chat Filter | OxedHubChatFilterWindow | ⬜ | ⬜ |
 | Copy Chat | (copy window) | ⬜ | ⬜ |
 | Craft Profit | OxedHubCraftProfitPanel | ⬜ | ⬜ |

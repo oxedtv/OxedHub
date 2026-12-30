@@ -34,14 +34,13 @@ local DEFAULTS = {
     paragonSound = "",      -- an OxedHub sound for it; empty plays nothing
     autoWatch    = false,   -- track the faction last gained on the XP bar
 
-    point = "CENTER", x = 0, y = 40,
-
     -- "known", "chars", "account" and "collapsed" are tables and are built
     -- in BindSettings: a table in DEFAULTS is copied by reference and every
     -- character would share one.
 }
 
 local PREFIX = "|cff00ccffOxedHub Reputations:|r "
+local ICON = "Interface\\Icons\\Achievement_Reputation_01"
 
 local settings
 local optionsWindow
@@ -373,9 +372,9 @@ end
 
 -- ── The window ──────────────────────────────────────────────────────────────
 
-local W, H = 660, 540
-local ROW_H = 22
-local LIST_TOP = 84
+local W = 720
+local ROW_H, ROWS = 22, 20
+local LIST_TOP, FOOTER = 34, 34   -- on the page: above and below the rows
 local NAME_W = 210
 local OTHER_W = 150
 
@@ -572,6 +571,7 @@ local altPanel
 local altRows = {}
 local ALT_W, ALT_ROW = 300, 20
 local ALT_MAX = 24
+local ALT_TOP = 50     -- under the panel's two lines of heading
 
 local function BuildAltPanel()
     if altPanel then return altPanel end
@@ -579,23 +579,18 @@ local function BuildAltPanel()
     p:SetWidth(ALT_W)
     p:SetPoint("TOPLEFT", window, "TOPRIGHT", 4, 0)
     p:EnableMouse(true)
-    local Panel = OxedHub.UIComponents and OxedHub.UIComponents.Panel
-    if Panel and Panel.ApplyOrnateFrame then
-        Panel.ApplyOrnateFrame(p, " ", 0.96)
-    end
+    OxedHub:Parchment(p)
     local okClose, close = pcall(CreateFrame, "Button", nil, p, "UIPanelCloseButton")
     if okClose and close then
         close:SetPoint("TOPRIGHT", p, "TOPRIGHT", -3, -3)
         close:SetScript("OnClick", function() p:Hide() end)   -- the template's own close is blocked in combat
     end
 
-    p.head = p:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    p.head:SetPoint("TOPLEFT", p, "TOPLEFT", 16, -30)
-    p.head:SetPoint("TOPRIGHT", p, "TOPRIGHT", -16, -30)
-    p.head:SetJustifyH("LEFT")
-    p.head:SetWordWrap(false)
+    p.head = OxedHub:InkText(p, "GameFontNormal")
+    p.head:SetPoint("TOPLEFT", p, "TOPLEFT", 14, -14)
+    p.head:SetPoint("TOPRIGHT", p, "TOPRIGHT", -34, -14)
 
-    p.sub = p:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    p.sub = OxedHub.OnPaper(p:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"))
     p.sub:SetPoint("TOPLEFT", p.head, "BOTTOMLEFT", 0, -3)
     p.sub:SetJustifyH("LEFT")
     p:Hide()
@@ -608,13 +603,13 @@ local function AltRow(p, i)
     if row then return row end
     row = CreateFrame("Button", nil, p)
     row:SetHeight(ALT_ROW)
-    row:SetPoint("TOPLEFT", p, "TOPLEFT", 12, -64 - (i - 1) * ALT_ROW)
-    row:SetPoint("TOPRIGHT", p, "TOPRIGHT", -12, -64 - (i - 1) * ALT_ROW)
+    row:SetPoint("TOPLEFT", p, "TOPLEFT", 12, -ALT_TOP - (i - 1) * ALT_ROW)
+    row:SetPoint("TOPRIGHT", p, "TOPRIGHT", -12, -ALT_TOP - (i - 1) * ALT_ROW)
     local hl = row:CreateTexture(nil, "HIGHLIGHT")
     hl:SetAllPoints()
-    hl:SetColorTexture(1, 0.82, 0, 0.08)
+    hl:SetColorTexture(0.35, 0.2, 0.05, 0.14)
 
-    row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    row.name = OxedHub.OnPaper(row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"))
     row.name:SetPoint("LEFT", row, "LEFT", 2, 0)
     row.name:SetWidth(100)
     row.name:SetJustifyH("LEFT")
@@ -690,7 +685,7 @@ local function ShowAlts(id)
         row:Show()
     end
     for i = shown + 1, #altRows do altRows[i]:Hide() end
-    p:SetHeight(64 + math.max(1, shown) * ALT_ROW + 16)
+    p:SetHeight(ALT_TOP + math.max(1, shown) * ALT_ROW + 16)
     p:Show()
 end
 
@@ -703,13 +698,24 @@ local function CreateRow(list, index)
 
     local hl = row:CreateTexture(nil, "HIGHLIGHT")
     hl:SetAllPoints()
-    hl:SetColorTexture(1, 0.82, 0, 0.08)
+    hl:SetColorTexture(0.35, 0.2, 0.05, 0.14)
 
-    row.toggle = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    -- A group's own line: a darker band, + or - and its name.
+    row.band = row:CreateTexture(nil, "BACKGROUND")
+    row.band:SetPoint("TOPLEFT", 0, -1)
+    row.band:SetPoint("BOTTOMRIGHT", 0, 1)
+    row.band:SetColorTexture(0.35, 0.2, 0.05, 0.12)
+
+    row.toggle = OxedHub:InkText(row, "GameFontNormal")
     row.toggle:SetPoint("LEFT", row, "LEFT", 4, 0)
     row.toggle:SetWidth(14)
+    row.toggle:SetJustifyH("CENTER")
 
-    row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    row.head = OxedHub:InkText(row, "GameFontNormal")
+    row.head:SetPoint("LEFT", row, "LEFT", 22, 0)
+    row.head:SetWidth(NAME_W + 60)
+
+    row.name = OxedHub.OnPaper(row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"))
     row.name:SetPoint("LEFT", row, "LEFT", 18, 0)
     row.name:SetWidth(NAME_W)
     row.name:SetJustifyH("LEFT")
@@ -730,7 +736,7 @@ local function CreateRow(list, index)
     bar.text:SetShadowOffset(1, -1)
     row.bar = bar
 
-    row.other = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    row.other = OxedHub.OnPaper(row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"))
     row.other:SetPoint("RIGHT", row, "RIGHT", -4, 0)
     row.other:SetWidth(OTHER_W)
     row.other:SetJustifyH("RIGHT")
@@ -759,8 +765,9 @@ local function PaintRow(row, entry, myKey)
     if entry.isHeader then
         row.toggle:SetText(settings.collapsed[entry.group] and "+" or "-")
         row.toggle:Show()
-        row.name:SetFontObject("GameFontNormal")
-        row.name:SetText(entry.group or "")
+        row.band:Show()
+        row.head:SetText(entry.group or "")
+        row.name:SetText("")
         row.bar:Hide()
         row.other:SetFormattedText(L["|cff9d9d9d%d / %d finished|r"], entry.doneCount or 0, entry.count or 0)
         return
@@ -768,7 +775,8 @@ local function PaintRow(row, entry, myKey)
 
     local e, known = entry.rec, entry.known
     row.toggle:Hide()
-    row.name:SetFontObject("GameFontHighlightSmall")
+    row.band:Hide()
+    row.head:SetText("")
     row.name:SetText(known.n or "?")
 
     local colour = BarColour(e)
@@ -806,9 +814,7 @@ Draw = function()
 
     local maxOffset = math.max(0, #entries - visibleRows)
     if offset > maxOffset then offset = maxOffset end
-    window.scroll:SetMinMaxValues(0, maxOffset)
-    window.scroll:SetShown(maxOffset > 0)
-    if math.floor(window.scroll:GetValue() + 0.5) ~= offset then window.scroll:SetValue(offset) end
+    window.bar:Sync(offset, maxOffset, visibleRows, #entries)
 
     for i = 1, visibleRows do
         local entry = entries[offset + i]
@@ -828,97 +834,46 @@ Draw = function()
     window.empty:SetShown(#entries == 0)
 end
 
-local function SavePosition()
-    if not window then return end
-    local point, _, _, x, y = window:GetPoint(1)
-    if point then settings.point, settings.x, settings.y = point, x, y end
-end
-
 local function BuildWindow()
     if window then return window end
 
-    local w = CreateFrame("Frame", "OxedHubReputations", UIParent, "BackdropTemplate")
-    w:SetSize(W, H)
-    w:SetPoint(settings.point or "CENTER", UIParent, settings.point or "CENTER", settings.x or 0, settings.y or 40)
-    w:SetFrameStrata("HIGH")
-    w:SetToplevel(true)
-    w:SetClampedToScreen(true)
-    w:EnableMouse(true)
-    w:SetMovable(true)
-    w:RegisterForDrag("LeftButton")
-    w:SetScript("OnDragStart", w.StartMoving)
-    w:SetScript("OnDragStop", function(self)
-        self:StopMovingOrSizing()
-        SavePosition()
-    end)
-    w:Hide()
-    tinsert(UISpecialFrames, "OxedHubReputations")
-
-    local Panel = OxedHub.UIComponents and OxedHub.UIComponents.Panel
-    if Panel and Panel.ApplyOrnateFrame then
-        Panel.ApplyOrnateFrame(w, L["Reputations"], 0.96)
-    elseif w.SetBackdrop then
-        w:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
-            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 16,
-            insets = { left = 4, right = 4, top = 4, bottom = 4 } })
-        w:SetBackdropColor(0.1, 0.095, 0.085, 0.96)
+    -- Before 30 December 2026 the place was kept under other names.
+    if settings.point then
+        settings.winPoint, settings.winX, settings.winY = settings.point, settings.x, settings.y
+        settings.point, settings.x, settings.y = nil, nil, nil
     end
 
-    local okClose, close = pcall(CreateFrame, "Button", nil, w, "UIPanelCloseButton")
-    if okClose and close then
-        close:SetPoint("TOPRIGHT", w, "TOPRIGHT", -3, -3)
-        close:SetScript("OnClick", function() w:Hide() end)
-    end
+    local w = OxedHub:PageWindow({
+        name = "OxedHubReputations", title = L["Reputations"], icon = ICON,
+        width = W, height = 84 + 24 + LIST_TOP + ROWS * ROW_H + FOOTER,
+        config = settings, prefix = "win",
+        onGear = function()
+            local API = OxedHub.ModuleAPI
+            local mod = API and API.GetModule and API:GetModule("reputations")
+            if mod and mod.OnOptionsShow then mod:OnOptionsShow() end
+        end,
+    })
+    local paper = w.paper
 
-    -- ⚠ SetAutoFocus(false) first thing: a new EditBox takes the keyboard,
-    -- and an unfocused-looking one left the player unable to move or cast.
-    local okSearch, search = pcall(CreateFrame, "EditBox", nil, w, "SearchBoxTemplate")
-    if not okSearch or not search then
-        search = CreateFrame("EditBox", nil, w, "InputBoxTemplate")
-    end
-    search:SetAutoFocus(false)
-    search:SetSize(200, 20)
-    search:SetPoint("TOPLEFT", w, "TOPLEFT", 22, -30)
-    search:HookScript("OnTextChanged", function()
+    w.search = OxedHub:PageSearch(w, 170, function()
         offset = 0
         Draw()
     end)
-    search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-    search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-    w.search = search
+    w.search:SetPoint("TOPLEFT", w, "TOPLEFT", 82, -42)
 
-    local hide = CreateFrame("CheckButton", nil, w, "UICheckButtonTemplate")
-    hide:SetSize(24, 24)
-    hide:SetPoint("LEFT", search, "RIGHT", 14, 0)
-    hide.text:SetFontObject("GameFontHighlightSmall")
-    hide.text:SetText(L["Hide finished"])
-    hide:SetScript("OnClick", function(self)
-        settings.hideFinished = self:GetChecked() and true or false
+    -- Under the list.
+    w.hideBox = OxedHub:PageCheck(paper, L["Hide finished"], function(on)
+        settings.hideFinished = on
         offset = 0
         Draw()
     end)
-    w.hideBox = hide
+    w.hideBox:SetPoint("BOTTOMLEFT", paper, "BOTTOMLEFT", 12, 7)
 
-    local others = CreateFrame("CheckButton", nil, w, "UICheckButtonTemplate")
-    others:SetSize(24, 24)
-    others:SetPoint("LEFT", hide.text, "RIGHT", 14, 0)
-    others.text:SetFontObject("GameFontHighlightSmall")
-    others.text:SetText(L["Other characters"])
-    others:SetScript("OnClick", function(self)
-        settings.showOthers = self:GetChecked() and true or false
+    w.othersBox = OxedHub:PageCheck(paper, L["Other characters"], function(on)
+        settings.showOthers = on
         Draw()
     end)
-    w.othersBox = others
-
-    local options = CreateFrame("Button", nil, w, "UIPanelButtonTemplate")
-    options:SetSize(80, 22)
-    options:SetPoint("TOPRIGHT", w, "TOPRIGHT", -34, -29)
-    options:SetText(OPTIONS or L["Options"])
-    options:SetScript("OnClick", function()
-        local API = OxedHub.ModuleAPI
-        local mod = API and API.GetModule and API:GetModule("reputations")
-        if mod and mod.OnOptionsShow then mod:OnOptionsShow() end
-    end)
+    w.othersBox:SetPoint("LEFT", w.hideBox.text, "RIGHT", 18, 0)
 
     -- Whose list: a menu of every saved character. Where the game's menu is
     -- missing, a click steps to the next one instead.
@@ -927,9 +882,8 @@ local function BuildWindow()
         offset = 0
         Draw()
     end
-    local picker = CreateFrame("Button", nil, w, "UIPanelButtonTemplate")
-    picker:SetSize(140, 20)
-    picker:SetPoint("TOPRIGHT", w, "TOPRIGHT", -34, -55)
+    local picker = OxedHub:PageButton(w, 150, "", nil)
+    picker:SetPoint("TOPRIGHT", w, "TOPRIGHT", -112, -41)
     picker:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     picker:SetScript("OnClick", function(self, mouse)
         if mouse == "RightButton" then return SetView(nil) end
@@ -971,8 +925,7 @@ local function BuildWindow()
         end
         return true
     end
-    local fold = CreateFrame("Button", nil, w, "UIPanelButtonTemplate")
-    fold:SetSize(84, 20)
+    local fold = OxedHub:PageButton(w, 110, "", nil)
     fold:SetPoint("RIGHT", picker, "LEFT", -6, 0)
     fold.Refresh = function() fold:SetText(AllFolded() and L["Expand all"] or L["Collapse all"]) end
     fold:SetScript("OnClick", function()
@@ -985,95 +938,39 @@ local function BuildWindow()
     end)
     w.fold = fold
 
-    w.summary = w:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    w.summary:SetPoint("TOPLEFT", w, "TOPLEFT", 22, -60)
+    w.summary = OxedHub.OnPaper(paper:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"))
+    w.summary:SetPoint("TOPLEFT", paper, "TOPLEFT", 14, -11)
+    w.summary:SetPoint("TOPRIGHT", paper, "TOPRIGHT", -14, -11)
     w.summary:SetJustifyH("LEFT")
-    w.summary:SetWidth(W - 294)   -- up to the Collapse all button
     w.summary:SetWordWrap(false)
 
-    local line = w:CreateTexture(nil, "ARTWORK")
-    line:SetPoint("TOPLEFT", w, "TOPLEFT", 16, -LIST_TOP + 4)
-    line:SetPoint("TOPRIGHT", w, "TOPRIGHT", -16, -LIST_TOP + 4)
+    local line = paper:CreateTexture(nil, "ARTWORK")
+    line:SetPoint("TOPLEFT", paper, "TOPLEFT", 10, -LIST_TOP + 4)
+    line:SetPoint("TOPRIGHT", paper, "TOPRIGHT", -10, -LIST_TOP + 4)
     line:SetHeight(1)
-    line:SetColorTexture(1, 0.82, 0, 0.35)
+    line:SetColorTexture(0.35, 0.22, 0.1, 0.5)
 
     -- The list draws only the rows that fit, and a scroll moves which
     -- factions they show: a few hundred rows of bars built at once were a
     -- long first open.
-    local list = CreateFrame("Frame", nil, w)
-    list:SetPoint("TOPLEFT", w, "TOPLEFT", 14, -LIST_TOP)
-    list:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -28, 14)
+    local list = CreateFrame("Frame", nil, paper)
+    list:SetPoint("TOPLEFT", paper, "TOPLEFT", 10, -LIST_TOP)
+    list:SetPoint("BOTTOMRIGHT", paper, "BOTTOMRIGHT", -30, FOOTER)
     list:EnableMouseWheel(true)
     w.list = list
-    visibleRows = math.floor((H - LIST_TOP - 14) / ROW_H)
+    visibleRows = ROWS
 
-    -- The game's own thin scrollbar, as its newer windows use. It speaks in
-    -- percentages; this wraps it in the few slider calls the list makes. The
-    -- plain slider stays as the fallback for a client without the template.
-    local function OnOffset(value)
-        local wanted = math.floor(value + 0.5)
-        if wanted ~= offset then
-            offset = wanted
-            Draw()
-        end
-    end
-    local scroll
-    local okBar, bar = pcall(CreateFrame, "EventFrame", nil, w, "MinimalScrollBar")
-    if okBar and bar and bar.SetScrollPercentage and bar.RegisterCallback then
-        bar:SetPoint("TOPRIGHT", w, "TOPRIGHT", -14, -LIST_TOP)
-        bar:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -14, 16)
-        local maxValue, setting = 0, false
-        scroll = {
-            SetMinMaxValues = function(_, _, high)
-                maxValue = high or 0
-                local total = visibleRows + maxValue
-                if bar.SetVisibleExtentPercentage then
-                    bar:SetVisibleExtentPercentage(total > 0 and visibleRows / total or 1)
-                end
-                if bar.SetPanExtentPercentage then
-                    bar:SetPanExtentPercentage(maxValue > 0 and math.min(1, 3 / maxValue) or 1)
-                end
-            end,
-            GetMinMaxValues = function() return 0, maxValue end,
-            GetValue = function()
-                return maxValue > 0 and (bar:GetScrollPercentage() or 0) * maxValue or 0
-            end,
-            SetValue = function(_, value)
-                setting = true
-                bar:SetScrollPercentage(maxValue > 0 and value / maxValue or 0)
-                setting = false
-                OnOffset(value)
-            end,
-            SetShown = function(_, shown) bar:SetShown(shown) end,
-        }
-        bar:RegisterCallback("OnScroll", function(_, percentage)
-            if not setting then OnOffset((percentage or 0) * maxValue) end
-        end, w)
-    else
-        scroll = CreateFrame("Slider", nil, w)
-        scroll:SetOrientation("VERTICAL")
-        scroll:SetWidth(10)
-        scroll:SetPoint("TOPRIGHT", w, "TOPRIGHT", -12, -LIST_TOP)
-        scroll:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -12, 16)
-        scroll:SetValueStep(1)
-        scroll:SetObeyStepOnDrag(true)
-        local track = scroll:CreateTexture(nil, "BACKGROUND")
-        track:SetAllPoints()
-        track:SetColorTexture(0, 0, 0, 0.45)
-        local thumb = scroll:CreateTexture(nil, "OVERLAY")
-        thumb:SetColorTexture(1, 0.82, 0, 0.55)
-        thumb:SetSize(10, 36)
-        scroll:SetThumbTexture(thumb)
-        scroll:SetScript("OnValueChanged", function(_, value) OnOffset(value) end)
-    end
-    w.scroll = scroll
-
+    w.bar = OxedHub.UIComponents.Scroll.CreateMinimalBar(paper, -LIST_TOP, ROWS * ROW_H, function(first)
+        if first == offset then return end
+        offset = first
+        Draw()
+    end, -12)
     list:SetScript("OnMouseWheel", function(_, delta)
-        local low, high = scroll:GetMinMaxValues()
-        scroll:SetValue(math.max(low, math.min(high, offset - delta * 3)))
+        offset = math.max(0, offset - delta * 3)   -- Draw stops it at the end
+        Draw()
     end)
 
-    w.empty = w:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+    w.empty = OxedHub:InkText(paper, "GameFontNormal", OxedHub.INK.label)
     w.empty:SetPoint("CENTER", list, "CENTER")
     w.empty:SetText(L["Nothing to show"])
 
@@ -1189,7 +1086,7 @@ local function MinimapIcon()
     if minimapIcon or not settings then return minimapIcon end
     local API = OxedHub.ModuleAPI
     minimapIcon = API and API.MinimapButton and API:MinimapButton({
-        key = "reputations", label = L["Reputations"], icon = "Interface\\Icons\\Achievement_Reputation_01", config = settings,
+        key = "reputations", label = L["Reputations"], icon = ICON, config = settings,
         hint = L["Click: the list. Right-click: options."],
         onClick = function(mouse)
             if mouse == "RightButton" then
@@ -1267,18 +1164,19 @@ loginFrame:SetScript("OnEvent", function(self)
     OxedHub.ModuleAPI:Register({
         id       = "reputations",
         name     = "Reputations",
-        version  = "1.2.1",
-        updated  = 20261118.2,  -- close button works in combat
+        version  = "1.3.0",
+        updated  = 20261230,  -- the new look, and an Open button on the card
         author   = "Oxed",
         category = "character",
         keywords = { "reputation", "rep", "renown", "paragon", "faction", "friendship", "warband", "alts" },
         -- Clipped at about 100 characters on the card; detail goes in Options.
         desc     = "Every reputation and renown for all your characters, with paragon alerts. /oxrep",
-        icon     = "Interface\\Icons\\Achievement_Reputation_01",
+        icon     = ICON,
 
         defaults = DEFAULTS,
 
         OnOptionsShow = function() ShowOptions() end,
+        OnOpen = function() ToggleWindow() end,
         -- On the minimap button's right-click menu.
         quick = {
             { text = L["Reputations"], func = function() ToggleWindow() end },

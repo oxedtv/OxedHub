@@ -821,7 +821,7 @@ L["ANIM_PLAY"] = "Запуск"
 L["ANIM_STOP"] = "Стоп"
 L["ANIM_SAVE"] = "Сохранить анимацию"
 
-L["RELEASE_TITLE"] = "Релиз 2.5.18"
+L["RELEASE_TITLE"] = "Релиз 2.5.19"
 L["RELEASE_SUBTITLE"] = "Что нового в этом обновлении"
 L["ANIM_CUSTOM_TITLE"] = "Собственные анимации"
 L["ANIM_CUSTOM_DESC"] = "Управляйте своей библиотекой анимаций здесь. Используйте кнопку Добавить анимацию для настройки кастомных спрайт-листов."
@@ -7708,3 +7708,9 @@ L["•  Housing: a clock, decor search and a way home."] = "•  Жильё: ч�
 -- What's New 2.5.18
 L["Training Reminder has the new look: a portrait window with icon tabs on a parchment page, the panel beside the spellbook to match, and an Open button on its card. /oxtrain"] = "Training Reminder в новом виде: окно с портретом, вкладки-иконки и страница-пергамент, в том же виде панель у книги заклинаний, а на карточке модуля кнопка открытия. /oxtrain"
 L["•  Training Reminder: a new look, in Forever."] = "•  Training Reminder: новый вид, для Forever."
+
+-- What's New 2.5.19
+L["AddOn Manager, Gold Stock, Currencies and Reputations have the new look: portrait windows with a parchment page, search on the top bar and a gear for the options. They stay where you drag them."] = "AddOn Manager, Gold Stock, Currencies и Reputations в новом виде: окна с портретом и страницей-пергаментом, поиск на верхней панели и шестерёнка настроек. Окна остаются там, куда вы их перетащили."
+L["Gold Stock: characters, realms and guilds are icon tabs, and the export window matches. /goldstock"] = "Gold Stock: персонажи, серверы и гильдии стали вкладками-иконками, окно экспорта в том же виде. /goldstock"
+L["AddOn Manager has a scroll bar, and Currencies and Reputations have an Open button on their cards."] = "В AddOn Manager появилась полоса прокрутки, а на карточках Currencies и Reputations кнопка открытия."
+L["•  AddOn Manager, Gold Stock, Currencies, Reputations: a new look."] = "•  AddOn Manager, Gold Stock, Currencies, Reputations: новый вид."

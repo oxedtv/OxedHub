@@ -26,6 +26,7 @@ local GoldStock = {}
 OxedHub.GoldStock = GoldStock
 
 local PREFIX = "|cffffd100Gold Stock:|r "
+local ICON = "Interface\\Icons\\INV_Misc_Coin_01"
 
 local DEFAULTS = {
     enabled               = false,  -- off until the player enables it (OxedHub standard)
@@ -41,6 +42,7 @@ local running = false
 local myKey             -- "Name-Realm", read once out of combat
 local window, exportWindow, optionsWindow
 local minimapIcon, MinimapIcon
+local ShowOptions       -- defined after the window, whose gear opens it
 
 local events = CreateFrame("Frame")
 
@@ -342,9 +344,9 @@ end
 
 local ROW_H = 18
 local TABS = {
-    { key = "chars",  label = "Characters" },
-    { key = "realms", label = "Realms" },
-    { key = "guilds", label = "Guilds" },
+    { key = "chars",  label = "Characters", icon = "Interface\\Icons\\INV_Misc_Head_Human_01" },
+    { key = "realms", label = "Realms",     icon = "Interface\\Icons\\INV_Misc_Map_01" },
+    { key = "guilds", label = "Guilds",     icon = "Interface\\Icons\\INV_Shirt_GuildTabard_01" },
 }
 OxedHub:RegisterLocalizedTable(TABS, "label")
 
@@ -392,8 +394,8 @@ for _, columns in pairs(COLUMNS) do OxedHub:RegisterLocalizedTable(columns, "lab
 
 local Refresh
 
--- Its own box over the window: the game's popup shares the window's DIALOG
--- strata and ended up hidden behind it, so the x looked like it did nothing.
+-- Its own box over the window: the game's popup once ended up hidden behind
+-- it, so the x looked like it did nothing.
 local confirmBox
 
 local function ConfirmDelete(key)
@@ -404,22 +406,13 @@ local function ConfirmDelete(key)
         f:SetFrameStrata("FULLSCREEN_DIALOG")
         f:SetToplevel(true)
         f:EnableMouse(true)
-        if f.SetBackdrop then
-            f:SetBackdrop({
-                bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
-                edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
-                tile = true, tileSize = 32, edgeSize = 24,
-                insets = { left = 6, right = 6, top = 6, bottom = 6 },
-            })
-        end
-        f.text = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        OxedHub:Parchment(f)
+        f.text = OxedHub:InkText(f, "GameFontHighlight")
+        f.text:SetJustifyH("CENTER")
+        f.text:SetWordWrap(true)
         f.text:SetPoint("TOPLEFT", 16, -18)
         f.text:SetPoint("TOPRIGHT", -16, -18)
-        local yes = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-        yes:SetSize(100, 22)
-        yes:SetPoint("BOTTOMRIGHT", f, "BOTTOM", -4, 14)
-        yes:SetText(DELETE or L["Delete"])
-        yes:SetScript("OnClick", function()
+        local yes = OxedHub:PageButton(f, 100, DELETE or L["Delete"], function()
             local k = f.key
             f:Hide()
             if not k then return end
@@ -427,11 +420,9 @@ local function ConfirmDelete(key)
             print(PREFIX .. (L["forgot %s."]):format(k))
             Refresh()
         end)
-        local no = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-        no:SetSize(100, 22)
+        yes:SetPoint("BOTTOMRIGHT", f, "BOTTOM", -4, 14)
+        local no = OxedHub:PageButton(f, 100, CANCEL or L["Cancel"], function() f:Hide() end)
         no:SetPoint("BOTTOMLEFT", f, "BOTTOM", 4, 14)
-        no:SetText(CANCEL or L["Cancel"])
-        no:SetScript("OnClick", function() f:Hide() end)
         f:SetScript("OnHide", function(self) self.key = nil end)
         f:Hide()
         confirmBox = f
@@ -450,10 +441,10 @@ local function GetRow(i)
     row:SetPoint("TOPRIGHT", window.content, "TOPRIGHT", 0, -(i - 1) * ROW_H)
     local stripe = row:CreateTexture(nil, "BACKGROUND")
     stripe:SetAllPoints()
-    stripe:SetColorTexture(1, 1, 1, i % 2 == 0 and 0.04 or 0)
+    stripe:SetColorTexture(0.35, 0.2, 0.05, i % 2 == 0 and 0.07 or 0)
     local hl = row:CreateTexture(nil, "HIGHLIGHT")
     hl:SetAllPoints()
-    hl:SetColorTexture(1, 1, 1, 0.08)
+    hl:SetColorTexture(0.35, 0.2, 0.05, 0.14)
     row.cells = {}
     row.action = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
     row.action:SetSize(22, 16)
@@ -465,7 +456,7 @@ end
 local function Cell(row, i)
     local fs = row.cells[i]
     if not fs then
-        fs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        fs = OxedHub.OnPaper(row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"))
         fs:SetWordWrap(false)
         row.cells[i] = fs
     end
@@ -476,7 +467,8 @@ Refresh = function()
     if not (window and window:IsShown()) then return end
     local tab = window.tab
     for _, b in ipairs(window.tabButtons) do
-        if b.key == tab then b:LockHighlight() else b:UnlockHighlight() end
+        b:SetActive(b.key == tab)
+        if b.key == tab then window.heading:SetText(b.label) end
     end
 
     local list = tab == "realms" and RealmRows() or tab == "guilds" and GuildRows() or CharacterRows()
@@ -499,9 +491,10 @@ Refresh = function()
     for i, col in ipairs(cols) do
         local h = window.headers[i]
         if not h then
-            h = CreateFrame("Button", nil, window)
+            h = CreateFrame("Button", nil, window.paper)
             h:SetHeight(18)
-            h.text = h:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            h.text = OxedHub.OnPaper(h:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"))
+            h.text:SetTextColor(0.48, 0.36, 0.22)
             h.text:SetAllPoints()
             h:SetScript("OnClick", function(self)
                 local t = window.tab
@@ -647,30 +640,27 @@ end
 
 local function ShowExport(kind)
     if not exportWindow then
-        local f = CreateFrame("Frame", nil, UIParent, "BasicFrameTemplate")
-        f:SetSize(560, 360)
-        if OxedHub.Sign then OxedHub:Sign(f) end
-        f:SetPoint("CENTER", 40, -20)
-        f:SetFrameStrata("DIALOG")
-        f:SetFrameLevel(220)
-        f:EnableMouse(true)
-        f:SetMovable(true)
-        f:RegisterForDrag("LeftButton")
-        f:SetScript("OnDragStart", f.StartMoving)
-        f:SetScript("OnDragStop", f.StopMovingOrSizing)
-        if f.TitleText then f.TitleText:SetText(L["Gold Stock export"]) end
-        if f.CloseButton then f.CloseButton:SetScript("OnClick", function() f:Hide() end) end
-        local hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-        hint:SetPoint("TOPLEFT", 14, -30)
+        local f = OxedHub:PageWindow({
+            name = "OxedHubGoldStockExport", title = L["Gold Stock export"], icon = ICON,
+            width = 580, height = 440, config = settings, prefix = "export",
+        })
+        f:SetFrameStrata("DIALOG")   -- over the window it was opened from
+        local hint = OxedHub:InkText(f.paper, "GameFontNormalSmall", OxedHub.INK.label)
+        hint:SetPoint("TOPLEFT", 14, -12)
         hint:SetText(L["Ctrl+A then Ctrl+C to copy."])
-        local scroll = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
-        scroll:SetPoint("TOPLEFT", 12, -46)
+        local scroll = CreateFrame("ScrollFrame", nil, f.paper, "UIPanelScrollFrameTemplate")
+        scroll:SetPoint("TOPLEFT", 14, -30)
         scroll:SetPoint("BOTTOMRIGHT", -32, 12)
+        if OxedHub.UIComponents and OxedHub.UIComponents.Scroll then
+            OxedHub.UIComponents.Scroll.StyleFrame(scroll)
+        end
         local box = CreateFrame("EditBox", nil, scroll)
         box:SetAutoFocus(false)   -- never take the keyboard on its own
         box:SetMultiLine(true)
         box:SetFontObject("ChatFontNormal")
-        box:SetWidth(500)
+        box:SetTextColor(unpack(OxedHub.INK.text))
+        box:SetShadowOffset(0, 0)
+        box:SetWidth(505)
         box:SetScript("OnEscapePressed", function(self) self:ClearFocus(); f:Hide() end)
         -- Read only: typing puts the export back.
         box:SetScript("OnTextChanged", function(self, user)
@@ -690,73 +680,42 @@ end
 
 -- ── Building the window ─────────────────────────────────────────────────────
 
-local function MakeButton(parent, text, width, onClick)
-    local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-    b:SetSize(width, 22)
-    b:SetText(text)
-    b:SetScript("OnClick", onClick)
-    return b
-end
-
 local function BuildWindow()
     if window then return end
-    local f = CreateFrame("Frame", "OxedHubGoldStockWindow", UIParent, "BasicFrameTemplate")
-    f:SetSize(800, 470)
-    f:SetPoint("CENTER")
-    f:SetFrameStrata("DIALOG")
-    f:SetFrameLevel(150)
-    f:SetClampedToScreen(true)
-    f:EnableMouse(true)
-    f:SetMovable(true)
-    f:RegisterForDrag("LeftButton")
-    f:SetScript("OnDragStart", f.StartMoving)
-    f:SetScript("OnDragStop", f.StopMovingOrSizing)
-    f:Hide()
-    if f.TitleText then f.TitleText:SetText("Gold Stock") end
-    if f.CloseButton then f.CloseButton:SetScript("OnClick", function() f:Hide() end) end
-    tinsert(UISpecialFrames, "OxedHubGoldStockWindow")   -- Escape closes it
+    local f = OxedHub:PageWindow({
+        name = "OxedHubGoldStockWindow", title = L["Gold Stock"], icon = ICON,
+        width = 830, height = 560, config = settings, prefix = "win",
+        onGear = function() ShowOptions() end,
+    })
+    local paper = f.paper
 
     f.tab = "chars"
     f.sort, f.desc = {}, {}
     f.rows, f.headers, f.tabButtons = {}, {}, {}
 
-    local prev
-    for _, t in ipairs(TABS) do
-        local b = MakeButton(f, t.label, 100, function()
+    for i, t in ipairs(TABS) do
+        local b = OxedHub:PageTab(f, i, t.icon, t.label, function()
             f.tab = t.key
             Refresh()
         end)
-        b.key = t.key
-        if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("TOPLEFT", 12, -30) end
-        f.tabButtons[#f.tabButtons + 1] = b
-        prev = b
+        b.key, b.label = t.key, t.label
+        f.tabButtons[i] = b
     end
 
     -- Filter: a name, realm or guild, and the least gold a character needs.
-    local search = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
-    search:SetSize(130, 20)
-    search:SetPoint("TOPRIGHT", -16, -31)
-    search:SetAutoFocus(false)
-    search:SetScript("OnTextChanged", function() Refresh() end)
-    search:SetScript("OnEscapePressed", search.ClearFocus)
-    search:SetScript("OnEnterPressed", search.ClearFocus)
-    local searchHint = search:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-    searchHint:SetPoint("LEFT", 4, 0)
-    searchHint:SetText(L["Search"])
-    search:HookScript("OnTextChanged", function(self) searchHint:SetShown(self:GetText() == "") end)
+    local search = OxedHub:PageSearch(f, 140, function() Refresh() end)
+    search:SetPoint("TOPRIGHT", f, "TOPRIGHT", -112, -42)
     f.search = search
 
-    local list = CreateFrame("Frame", nil, f, "BackdropTemplate")
-    list:SetPoint("TOPLEFT", 10, -84)
-    list:SetPoint("BOTTOMRIGHT", -10, 96)
-    list:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" })
-    list:SetBackdropColor(0, 0, 0, 0.35)
+    f.heading = OxedHub:InkText(paper, "GameFontNormalLarge")
+    f.heading:SetPoint("TOPLEFT", 16, -12)
 
-    local scroll = CreateFrame("ScrollFrame", nil, list, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", 0, -2)
-    scroll:SetPoint("BOTTOMRIGHT", -24, 2)
+    -- The column titles sit just above the list (see Refresh).
+    local scroll = CreateFrame("ScrollFrame", nil, paper, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", 10, -56)
+    scroll:SetPoint("BOTTOMRIGHT", -30, 84)
     local content = CreateFrame("Frame", nil, scroll)
-    content:SetSize(740, 1)
+    content:SetSize(770, 1)
     scroll:SetScrollChild(content)
     scroll:SetScript("OnSizeChanged", function(self, w) content:SetWidth(w) end)
     -- The addon's own bar, which also gives the wheel.
@@ -765,42 +724,44 @@ local function BuildWindow()
     end
     f.content = content
 
-    f.empty = list:CreateFontString(nil, "OVERLAY", "GameFontDisable")
-    f.empty:SetPoint("CENTER")
+    f.empty = OxedHub:InkText(paper, "GameFontNormal", OxedHub.INK.label)
+    f.empty:SetPoint("CENTER", scroll, "CENTER")
     f.empty:SetText(L["Nothing yet. Each character is counted when it logs in; a guild bank when it is opened."])
 
-    f.totals = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    f.totals:SetPoint("BOTTOMLEFT", 14, 52)
-    f.totals:SetPoint("RIGHT", -14, 0)
+    local line = paper:CreateTexture(nil, "ARTWORK")
+    line:SetPoint("BOTTOMLEFT", 12, 78)
+    line:SetPoint("BOTTOMRIGHT", -12, 78)
+    line:SetHeight(1)
+    line:SetColorTexture(0.35, 0.22, 0.1, 0.5)
+
+    f.totals = OxedHub.OnPaper(paper:CreateFontString(nil, "OVERLAY", "GameFontHighlight"))
+    f.totals:SetPoint("BOTTOMLEFT", 16, 40)
+    f.totals:SetPoint("BOTTOMRIGHT", -16, 40)
     f.totals:SetJustifyH("LEFT")
 
     -- Bottom row: options and export.
     local function Check(key, label, default, x)
-        local box = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
-        box:SetSize(22, 22)
-        box:SetPoint("BOTTOMLEFT", x, 14)
-        box.text:SetFontObject("GameFontHighlightSmall")
-        box.text:SetText(label)
+        local box = OxedHub:PageCheck(paper, label, function(on)
+            settings[key] = on
+            Refresh()
+        end)
+        box:SetPoint("BOTTOMLEFT", x, 10)
         box:SetScript("OnShow", function(self)
             local v = settings[key]
             if v == nil then v = default end
             self:SetChecked(v and true or false)
         end)
-        box:SetScript("OnClick", function(self)
-            settings[key] = self:GetChecked() and true or false
-            Refresh()
-        end)
         return box
     end
     Check("stockWarbandInTotal", L["Warband bank in total"], true, 12)
-    Check("stockCombineFactions", L["Realms: both factions together"], false, 170)
-    Check("stockRoundDown", L["Export whole gold"], true, 370)
+    Check("stockCombineFactions", L["Realms: both factions together"], false, 180)
+    Check("stockRoundDown", L["Export whole gold"], true, 390)
 
-    local json = MakeButton(f, "JSON", 60, function() ShowExport("json") end)
-    json:SetPoint("BOTTOMRIGHT", -12, 14)
-    local csv = MakeButton(f, "CSV", 60, function() ShowExport("csv") end)
+    local json = OxedHub:PageButton(paper, 60, "JSON", function() ShowExport("json") end)
+    json:SetPoint("BOTTOMRIGHT", -14, 10)
+    local csv = OxedHub:PageButton(paper, 60, "CSV", function() ShowExport("csv") end)
     csv:SetPoint("RIGHT", json, "LEFT", -6, 0)
-    local exportLabel = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    local exportLabel = OxedHub:InkText(paper, "GameFontNormalSmall")
     exportLabel:SetPoint("RIGHT", csv, "LEFT", -6, 0)
     exportLabel:SetText(L["Export"])
 
@@ -822,14 +783,12 @@ local function BuildWindow()
     minLabel:SetPoint("RIGHT", minBox, "LEFT", -8, 0)
     minLabel:SetText(L["At least (g)"])
 
-    -- Back to the gold world quest tracker, on the left of the title bar
-    -- where the tracker keeps its own minimise button.
-    local tracker = MakeButton(f, L["Tracker"], 70, function()
+    -- Back to the gold world quest tracker, beside the tabs.
+    local tracker = OxedHub:PageButton(f, 70, L["Tracker"], function()
         f:Hide()
         if OxedHub.GoldWQShowTracker then OxedHub.GoldWQShowTracker() end
     end)
-    tracker:SetHeight(20)
-    tracker:SetPoint("TOPLEFT", 6, -1)
+    tracker:SetPoint("LEFT", f.tabButtons[#f.tabButtons], "RIGHT", 16, 0)
     tracker:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:SetText("Gold World Quests")
@@ -837,22 +796,14 @@ local function BuildWindow()
         GameTooltip:Show()
     end)
     tracker:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    if OxedHub.UIComponents and OxedHub.UIComponents.Button and OxedHub.UIComponents.Button.ApplyRedStyle then
-        pcall(OxedHub.UIComponents.Button.ApplyRedStyle, tracker)
-    end
 
-    -- Minimise, beside the close button: down to the tracker's gold coin,
-    -- which stays on screen and opens the tracker again.
-    local mini = MakeButton(f, "-", 30, function()
+    -- Minimise: down to the tracker's gold coin, which stays on screen and
+    -- opens the tracker again.
+    local mini = OxedHub:PageButton(f, 30, "-", function()
         f:Hide()
         if OxedHub.GoldWQMinimise then OxedHub.GoldWQMinimise() end
     end)
-    mini:SetHeight(20)
-    if f.CloseButton then
-        mini:SetPoint("RIGHT", f.CloseButton, "LEFT", -2, 0)
-    else
-        mini:SetPoint("TOPRIGHT", -30, -1)
-    end
+    mini:SetPoint("LEFT", tracker, "RIGHT", 4, 0)
     local dash = mini:GetFontString()
     if dash then dash:SetFont(STANDARD_TEXT_FONT, 18, "OUTLINE"); dash:SetTextColor(1, 0.82, 0) end
     mini:SetScript("OnEnter", function(self)
@@ -862,10 +813,6 @@ local function BuildWindow()
         GameTooltip:Show()
     end)
     mini:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    if OxedHub.UIComponents and OxedHub.UIComponents.Button and OxedHub.UIComponents.Button.ApplyRedStyle then
-        pcall(OxedHub.UIComponents.Button.ApplyRedStyle, mini)
-        if dash then dash:SetFont(STANDARD_TEXT_FONT, 18, "OUTLINE"); dash:SetTextColor(1, 0.82, 0) end
-    end
 
     f:SetScript("OnShow", function()
         -- Both lead back to Gold World Quests, so only while that module is on.
@@ -992,7 +939,7 @@ end
 -- ── Options ─────────────────────────────────────────────────────────────────
 -- The window's own tick boxes stay in the window, beside what they change.
 
-local function ShowOptions()
+ShowOptions = function()
     local API = OxedHub.ModuleAPI
     if not API or not settings then return end
     if not optionsWindow then
@@ -1030,7 +977,7 @@ MinimapIcon = function()
     if minimapIcon or not settings then return minimapIcon end
     local API = OxedHub.ModuleAPI
     minimapIcon = API and API.MinimapButton and API:MinimapButton({
-        key = "goldstock", label = L["Gold Stock"], icon = "Interface\\Icons\\INV_Misc_Coin_01", config = settings,
+        key = "goldstock", label = L["Gold Stock"], icon = ICON, config = settings,
         hint = L["Click: the window. Right-click: options."],
         onClick = function(mouse)
             if mouse == "RightButton" then ShowOptions() else GoldStock:Toggle() end
@@ -1099,14 +1046,14 @@ loginFrame:SetScript("OnEvent", function(self)
     OxedHub.ModuleAPI:Register({
         id       = "goldstock",
         name     = "Gold Stock",
-        version  = "1.0.3",
-        updated  = 20261121.1,  -- no error when the realm name is not known yet at login
+        version  = "1.1.0",
+        updated  = 20261230,  -- the new look, with icon tabs
         author   = "Oxed",
         category = "items",
         keywords = { "gold", "money", "stock", "alts", "guild bank", "warband", "bank", "mail", "export" },
         -- Clipped at about 100 characters on the card; detail goes in Options.
         desc     = "Gold on all your characters: bags, mail, guild banks and the warband bank. /goldstock",
-        icon     = "Interface\\Icons\\INV_Misc_Coin_01",
+        icon     = ICON,
 
         defaults = DEFAULTS,
 

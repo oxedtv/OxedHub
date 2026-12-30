@@ -1207,63 +1207,9 @@ end
 
 -- ── Ink on parchment ────────────────────────────────────────────────────────
 -- The window is a parchment page now (the Dungeon Guide's look). Text was
--- written for a dark window, so every label on the pages goes through OnPaper:
--- bright colour codes become inks and light colours are darkened.
-
-local OnPaper
-do
-local INK   = { 0.24, 0.14, 0.05 }
-local LABEL = { 0.36, 0.25, 0.13 }
-local ON_PAPER = {
-    ["ffffff"] = "3d2408", ["cccccc"] = "6b4a2a", ["999999"] = "5c4630", ["aaaaaa"] = "5c4630",
-    ["40ff40"] = "1a731a", ["00ff00"] = "1a731a", ["80ff80"] = "1a731a", ["ff80ff"] = "8a1f8a",
-    ["ffd100"] = "6e4700", ["ffff00"] = "6e4700", ["ff5555"] = "9e1f0d", ["ff4040"] = "9e1f0d",
-    ["ff0000"] = "9e1f0d", ["66ccff"] = "1a5a8a", ["00ccff"] = "1a5a8a", ["ff9933"] = "a04a00",
-    ["e6cc80"] = "8a5a00", ["33ff99"] = "1a731a",
-}
-local function Paper(text)
-    if type(text) ~= "string" or (issecretvalue and issecretvalue(text)) then return text end
-    return (text:gsub("|c[fF][fF](%x%x%x%x%x%x)", function(hex)
-        local to = ON_PAPER[hex:lower()]
-        if to then return "|cff" .. to end
-        -- Any other colour (class colours, item qualities): darkened until it
-        -- reads on parchment, keeping its hue.
-        local r, g, b = tonumber(hex:sub(1, 2), 16) / 255, tonumber(hex:sub(3, 4), 16) / 255, tonumber(hex:sub(5, 6), 16) / 255
-        local light = 0.3 * r + 0.59 * g + 0.11 * b
-        if light <= 0.24 then return nil end
-        local k = 0.24 / light
-        return string.format("|cff%02x%02x%02x", math.floor(r * k * 255), math.floor(g * k * 255), math.floor(b * k * 255))
-    end))
-end
-
--- A colour for parchment: light ones darkened, dark ones kept.
-local function PaperColour(r, g, b)
-    if type(r) ~= "number" then return INK[1], INK[2], INK[3] end
-    local light = 0.3 * r + 0.59 * (g or 0) + 0.11 * (b or 0)
-    if light > 0.45 then
-        if math.abs(r - (g or r)) < 0.1 and math.abs(r - (b or r)) < 0.1 then
-            -- Greys and white: ink, or the lighter label ink for greys.
-            if light > 0.85 then return INK[1], INK[2], INK[3] end
-            return LABEL[1], LABEL[2], LABEL[3]
-        end
-        local k = 0.24 / light
-        return r * k, (g or 0) * k, (b or 0) * k
-    end
-    return r, g, b
-end
-
-function OnPaper(fs)
-    fs:SetShadowOffset(0, 0)
-    local setText, setColour = fs.SetText, fs.SetTextColor
-    fs.SetText = function(self, s, ...) return setText(self, Paper(s), ...) end
-    fs.SetTextColor = function(self, r, g, b, a)
-        local nr, ng, nb = PaperColour(r, g, b)
-        return setColour(self, nr, ng, nb, a or 1)
-    end
-    fs:SetTextColor(1, 1, 1)
-    return fs
-end
-end
+-- written for a dark window, so every label on the pages goes through OnPaper
+-- (Core\PageWindow.lua), which turns bright colours into inks.
+local OnPaper = OxedHub.OnPaper
 
 local function NewText(parent, font, width)
     local text = parent:CreateFontString(nil, "OVERLAY", font or "GameFontHighlightSmall")

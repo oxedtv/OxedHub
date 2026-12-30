@@ -70,6 +70,14 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.5.19",
+        lines = {
+            { "CHANGED", "AddOn Manager, Gold Stock, Currencies and Reputations have the new look: portrait windows with a parchment page, search on the top bar and a gear for the options. They stay where you drag them.", "both" },
+            { "CHANGED", "Gold Stock: characters, realms and guilds are icon tabs, and the export window matches. /goldstock", "both" },
+            { "CHANGED", "AddOn Manager has a scroll bar, and Currencies and Reputations have an Open button on their cards.", "both" },
+        },
+    },
+    {
         version = "2.5.18",
         lines = {
             { "CHANGED", "Training Reminder has the new look: a portrait window with icon tabs on a parchment page, the panel beside the spellbook to match, and an Open button on its card. /oxtrain", "forever" },

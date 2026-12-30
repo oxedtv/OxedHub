@@ -15,7 +15,8 @@
 -- right (gear and logo). The window is made hidden.
 --
 -- Also here: PageTab (icon tabs for that bar), Parchment (the page alone, for
--- a small panel), InkText, INK and INK_CODE, PageButton and ChoiceMenu.
+-- a small panel), InkText, INK and INK_CODE, OnPaper (text written for a dark
+-- window, turned to ink), PageSearch, PageCheck, PageButton and ChoiceMenu.
 -- ============================================================================
 
 local addonName, OxedHub = ...
@@ -178,6 +179,92 @@ function OxedHub:InkText(parent, font, colour)
     local c = colour or self.INK.text
     fs:SetTextColor(c[1], c[2], c[3])
     return fs
+end
+
+-- ── Text written for a dark window ──────────────────────────────────────────
+-- OxedHub.OnPaper(fontString) makes a label safe for parchment whatever it is
+-- given: bright colour codes become inks and light colours are darkened, so
+-- class colours, item qualities and translated texts need no second version.
+
+local ON_PAPER = {
+    ["ffffff"] = "3d2408", ["cccccc"] = "6b4a2a", ["999999"] = "5c4630", ["aaaaaa"] = "5c4630",
+    ["9d9d9d"] = "6b5638", ["808080"] = "7a6448", ["777777"] = "7a6448", ["606060"] = "8a7458",
+    ["40ff40"] = "1a731a", ["00ff00"] = "1a731a", ["80ff80"] = "1a731a", ["ff80ff"] = "8a1f8a",
+    ["ffd100"] = "6e4700", ["ffff00"] = "6e4700", ["ff5555"] = "9e1f0d", ["ff4040"] = "9e1f0d",
+    ["ff0000"] = "9e1f0d", ["ff6060"] = "9e1f0d", ["ff6040"] = "9e1f0d", ["66ccff"] = "1a5a8a",
+    ["00ccff"] = "1a5a8a", ["ff9933"] = "a04a00", ["ffb040"] = "a85a00", ["b380ff"] = "6a2fa8",
+    ["e6cc80"] = "8a5a00", ["33ff99"] = "1a731a",
+}
+
+local function Paper(text)
+    if type(text) ~= "string" or (issecretvalue and issecretvalue(text)) then return text end
+    return (text:gsub("|c[fF][fF](%x%x%x%x%x%x)", function(hex)
+        local to = ON_PAPER[hex:lower()]
+        if to then return "|cff" .. to end
+        -- Any other colour (class colours, item qualities): darkened until it
+        -- reads on parchment, keeping its hue.
+        local r, g, b = tonumber(hex:sub(1, 2), 16) / 255, tonumber(hex:sub(3, 4), 16) / 255, tonumber(hex:sub(5, 6), 16) / 255
+        local light = 0.3 * r + 0.59 * g + 0.11 * b
+        if light <= 0.24 then return nil end
+        local k = 0.24 / light
+        return string.format("|cff%02x%02x%02x", math.floor(r * k * 255), math.floor(g * k * 255), math.floor(b * k * 255))
+    end))
+end
+
+-- A colour for parchment: light ones darkened, dark ones kept.
+local function PaperColour(r, g, b)
+    local ink = OxedHub.INK.text
+    if type(r) ~= "number" then return ink[1], ink[2], ink[3] end
+    local light = 0.3 * r + 0.59 * (g or 0) + 0.11 * (b or 0)
+    if light > 0.45 then
+        if math.abs(r - (g or r)) < 0.1 and math.abs(r - (b or r)) < 0.1 then
+            -- Greys and white: ink, or a lighter ink for greys.
+            if light > 0.85 then return ink[1], ink[2], ink[3] end
+            return 0.36, 0.25, 0.13
+        end
+        local k = 0.24 / light
+        return r * k, (g or 0) * k, (b or 0) * k
+    end
+    return r, g, b
+end
+
+-- ⚠ SetFontObject afterwards brings the font's own bright colour back; use a
+-- second label rather than switching fonts.
+function OxedHub.OnPaper(fs)
+    fs:SetShadowOffset(0, 0)
+    local setText, setColour = fs.SetText, fs.SetTextColor
+    fs.SetText = function(self, s, ...) return setText(self, Paper(s), ...) end
+    fs.SetFormattedText = function(self, s, ...) return setText(self, Paper(string.format(s, ...))) end
+    fs.SetTextColor = function(self, r, g, b, a)
+        local nr, ng, nb = PaperColour(r, g, b)
+        return setColour(self, nr, ng, nb, a or 1)
+    end
+    fs:SetTextColor(1, 1, 1)
+    return fs
+end
+
+-- The game's search box. onChange(text) runs on every change.
+function OxedHub:PageSearch(parent, width, onChange)
+    -- ⚠ SetAutoFocus(false) first thing: a new EditBox takes the keyboard.
+    local ok, box = pcall(CreateFrame, "EditBox", nil, parent, "SearchBoxTemplate")
+    if not ok or not box then box = CreateFrame("EditBox", nil, parent, "InputBoxTemplate") end
+    box:SetAutoFocus(false)
+    box:SetSize(width, 20)
+    box:HookScript("OnTextChanged", function(self) onChange(self:GetText() or "") end)
+    box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    box:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    return box
+end
+
+-- A tick box on the page with its label in ink. onClick(on).
+function OxedHub:PageCheck(parent, label, onClick)
+    local box = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+    box:SetSize(22, 22)
+    box.text:SetFontObject("GameFontHighlightSmall")
+    OxedHub.OnPaper(box.text)
+    box.text:SetText(label)
+    box:SetScript("OnClick", function(self) onClick(self:GetChecked() and true or false) end)
+    return box
 end
 
 -- An icon tab on the top bar, number i from the left. SetActive(on) lights it,
