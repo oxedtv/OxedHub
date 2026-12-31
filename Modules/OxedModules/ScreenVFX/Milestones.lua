@@ -41,10 +41,11 @@ local function Number(n) return BreakUpLargeNumbers and BreakUpLargeNumbers(n) o
 
 -- ── A big line of text ──────────────────────────────────────────────────────
 
--- `high` is how far up the screen it stands, 0.68 unless told.
+-- `high` is how far up the screen it stands, 0.68 unless told; `always` shows
+-- it with the lines of text switched off too.
 local banner
-local function Banner(text, size, high)
-    if not VFX.Of("moments", "Text") then return end
+local function Banner(text, size, high, always)
+    if not (always or VFX.Of("moments", "Text")) then return end
     local layer = VFX.Layer()
     if not banner then
         banner = CreateFrame("Frame", nil, layer)
@@ -397,7 +398,7 @@ local function SparkNumber(number, x, y, hold)
     end
 end
 
-local function ShowNewYear(year)
+local function ShowNewYear(year, goes, always)
     local layer = VFX.Layer()
     local W, H = layer:GetWidth(), layer:GetHeight()
     local x, y = W / 2, H * 0.72
@@ -409,10 +410,11 @@ local function ShowNewYear(year)
     end
     M.Streaks(x, y, M.Scaled(34), 340, GOLD, 64)
     SparkNumber(year, x, y, 3.4)
-    Banner("|cffffd633" .. L["Happy New Year!"] .. "|r", 40, 0.5)
-    C_Timer.After(0.6, function() M.Fireworks(26, M.Scaled(16)) end)
+    Banner("|cffffd633" .. L["Happy New Year!"] .. "|r", 40, 0.5, always)
+    C_Timer.After(0.6, function() M.Fireworks(26, M.Scaled(16), goes) end)
     -- The end of it: a row of them all at once.
     C_Timer.After(8.6, function()
+        if goes and not goes() then return end
         for i = 1, 5 do M.Shell(W * (0.1 + i * 0.133), H * (0.66 + (i % 2) * 0.12), M.Scaled(18)) end
     end)
 end
@@ -426,15 +428,18 @@ local function ShowSecond(left)
     SparkNumber(left, x, y, 0)
 end
 
--- `from` seconds of countdown, then the year; `goes` is asked before each.
-local function CountDown(from, year, goes)
+-- `from` seconds of countdown, then the year; `goes` is asked before each and
+-- before every firework, `always` is Banner's.
+local function CountDown(from, year, goes, always)
     for i = 0, from do
         C_Timer.After(i, function()
             if goes and not goes() then return end
-            if i == from then ShowNewYear(year) else ShowSecond(from - i) end
+            if i == from then ShowNewYear(year, goes, always) else ShowSecond(from - i) end
         end)
     end
 end
+
+Milestones.CountDown = CountDown   -- for NewYear.lua
 
 -- ── Numbers kept per character ──────────────────────────────────────────────
 -- In a table, which the sharing of settings leaves out, and made here rather

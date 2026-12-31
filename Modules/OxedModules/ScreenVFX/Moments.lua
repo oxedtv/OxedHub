@@ -388,10 +388,12 @@ local SHELLS = {
     end,
 }
 
--- One firework going off at x, y.
-local function Shell(x, y, sparks)
+local HEART = 5
+
+-- One firework going off at x, y: any kind in any colour unless told.
+local function Shell(x, y, sparks, kind, own)
     local first = random(#PARTY)
-    local color, second = PARTY[first], PARTY[(first + random(#PARTY - 1) - 1) % #PARTY + 1]
+    local color, second = own or PARTY[first], PARTY[(first + random(#PARTY - 1) - 1) % #PARTY + 1]
     local reach = 110 + random() * 60
     Flash(x, y, 150, color)
     Sprite({ art = "glow", color = color, w = 320, x = x, y = y, alpha = 0.6, fromX = 0.4, fadeIn = 0.05, fadeOut = 0.6 })
@@ -399,38 +401,45 @@ local function Shell(x, y, sparks)
     Sprite({ art = "smoke", solid = true, color = { 0.25 + color[1] * 0.4, 0.25 + color[2] * 0.4, 0.25 + color[3] * 0.4 },
         w = reach * 2, x = x, y = y, alpha = 0.28, fromX = 0.5, spin = 20, dx = 30, dy = -14,
         fadeIn = 0.3, hold = 0.2, fadeOut = 1.4 })
-    if SparkTexture("moments") then
+    if not kind and SparkTexture("moments") then
         Ring(x, y, sparks, reach, color)   -- the player chose stars, moons or skulls
     else
         -- The heart is a rare one.
-        SHELLS[random() < 0.08 and 5 or random(4)](x, y, sparks, reach, color, second)
+        SHELLS[kind or random() < 0.08 and HEART or random(4)](x, y, sparks, reach, color, second)
     end
 end
 
--- `shots` fireworks over the upper part of the screen, one after another.
-local function Fireworks(shots, sparks)
+-- A rocket that climbs to x, y from `climb` below it, shedding embers, and
+-- calls `burst` where it stops.
+local function Rocket(x, y, climb, burst)
+    local lean = (random() - 0.5) * 50
+    Bit({
+        texture = ART .. "streak", add = true, color = GOLD, w = 64, angle = -lean / climb,
+        x = x - lean, y = y - climb, dx = lean, dy = climb, t1 = 0.45, smooth1 = "NONE", t2 = 0.08,
+    })
+    for k = 1, 4 do
+        local p = k / 5
+        C_Timer.After(0.45 * p, function()
+            Bit({
+                texture = GLINT, add = true, color = EMBER, w = 9 + random() * 6,
+                x = x - lean * (1 - p), y = y - climb * (1 - p) - 14, t1 = 0.05,
+                dx2 = (random() - 0.5) * 24, dy2 = -30, t2 = 0.5,
+            })
+        end)
+    end
+    C_Timer.After(0.42, burst)
+end
+
+-- `shots` fireworks over the upper part of the screen, one after another;
+-- `goes`, if given, is asked before each.
+local function Fireworks(shots, sparks, goes)
     local layer = VFX.Layer()
     local W, H = layer:GetWidth(), layer:GetHeight()
     for i = 1, shots do
         C_Timer.After((i - 1) * 0.28 + random() * 0.1, function()
+            if goes and not goes() then return end
             local x, y = W * (0.22 + random() * 0.56), H * (0.58 + random() * 0.27)
-            -- The rocket climbs, shedding embers, then bursts where it stops.
-            local climb, lean = H * (0.25 + random() * 0.1), (random() - 0.5) * 50
-            Bit({
-                texture = ART .. "streak", add = true, color = GOLD, w = 64, angle = -lean / climb,
-                x = x - lean, y = y - climb, dx = lean, dy = climb, t1 = 0.45, smooth1 = "NONE", t2 = 0.08,
-            })
-            for k = 1, 4 do
-                local p = k / 5
-                C_Timer.After(0.45 * p, function()
-                    Bit({
-                        texture = GLINT, add = true, color = EMBER, w = 9 + random() * 6,
-                        x = x - lean * (1 - p), y = y - climb * (1 - p) - 14, t1 = 0.05,
-                        dx2 = (random() - 0.5) * 24, dy2 = -30, t2 = 0.5,
-                    })
-                end)
-            end
-            C_Timer.After(0.42, function() Shell(x, y, sparks) end)
+            Rocket(x, y, H * (0.25 + random() * 0.1), function() Shell(x, y, sparks) end)
         end)
     end
 end
@@ -516,13 +525,14 @@ local function Icon(texture, color, size, x, y, tx, ty, hold)
     end
 end
 
--- For Combo.lua, Milestones.lua and Triumphs.lua.
+-- For Combo.lua, Milestones.lua, Triumphs.lua and NewYear.lua.
 Moments.Flash, Moments.Ring, Moments.Bit, Moments.Fireworks = Flash, Ring, Bit, Fireworks
 Moments.Sprite, Moments.ART = Sprite, ART
 Moments.Streaks, Moments.Shell, Moments.COINS, Moments.PARTY = Streaks, Shell, COINS, PARTY
 Moments.Scaled, Moments.SetGrow, Moments.SetFade = Scaled, SetGrow, SetFade
 Moments.Icon, Moments.GLINT = Icon, GLINT
 Moments.POP, Moments.HOLD, Moments.FLY = POP, HOLD, FLY
+Moments.Rocket, Moments.HEART, Moments.SKULL, Moments.STAR = Rocket, HEART, SKULL, STAR
 
 -- ── The moments ─────────────────────────────────────────────────────────────
 
@@ -646,6 +656,35 @@ local function Confetti(x, y, dx, dy, t, dx2, dy2, t2, smooth)
     })
 end
 
+-- Confetti fired from both lower corners, `delay` seconds from now.
+local function Cannons(delay, count)
+    local W, H = VFX.Layer():GetWidth(), VFX.Layer():GetHeight()
+    for i = 1, count do
+        local side = i % 2 == 0 and 1 or -1
+        C_Timer.After(delay + random() * 0.5, function()
+            local reach, up = W * (0.08 + random() * 0.36), H * (0.4 + random() * 0.45)
+            Confetti(W / 2 + side * W * 0.5, H * 0.04, -side * reach, up, 0.7 + random() * 0.3,
+                -side * reach * 0.25, -up * 0.8, 1.6 + random() * 0.8)
+        end)
+    end
+end
+
+-- Confetti coming down from the top of the screen over `time` seconds; `goes`
+-- as for Fireworks.
+local function Rain(delay, count, time, goes)
+    local W, H = VFX.Layer():GetWidth(), VFX.Layer():GetHeight()
+    for i = 1, count do
+        C_Timer.After(delay + random() * time, function()
+            if goes and not goes() then return end
+            local fall, sway = H * (0.5 + random() * 0.3), (random() - 0.5) * 120
+            local t = 1.6 + random() * 0.9
+            Confetti(W * random(), H + 12, sway, -fall, t, -sway * 0.3, -fall * 0.35, t * 0.35, "NONE")
+        end)
+    end
+end
+
+Moments.Cannons, Moments.Rain = Cannons, Rain
+
 -- A boss beaten, in four beats: a skull slams in under the boss's name, it
 -- bursts into shards, confetti cannons fire from both lower corners, and
 -- fireworks go up while more confetti rains down.
@@ -667,24 +706,9 @@ local function ShowBoss(name)
         Ring(x, y, Scaled(26), 230, GOLD, nil, 26)
     end)
 
-    for i = 1, Scaled(70) do
-        local side = i % 2 == 0 and 1 or -1
-        C_Timer.After(burst + 0.1 + random() * 0.5, function()
-            local reach, up = W * (0.08 + random() * 0.36), H * (0.4 + random() * 0.45)
-            Confetti(W / 2 + side * W * 0.5, H * 0.04, -side * reach, up, 0.7 + random() * 0.3,
-                -side * reach * 0.25, -up * 0.8, 1.6 + random() * 0.8)
-        end)
-    end
-
+    Cannons(burst + 0.1, Scaled(70))
     C_Timer.After(burst + 0.7, function() Fireworks(5, Scaled(14)) end)
-
-    for i = 1, Scaled(60) do
-        C_Timer.After(burst + 0.8 + random() * 1.6, function()
-            local fall, sway = H * (0.5 + random() * 0.3), (random() - 0.5) * 120
-            local t = 1.6 + random() * 0.9
-            Confetti(W * random(), H + 12, sway, -fall, t, -sway * 0.3, -fall * 0.35, t * 0.35, "NONE")
-        end)
-    end
+    Rain(burst + 0.8, Scaled(60), 1.6)
 end
 
 local function ShowKey(level, upgrades)

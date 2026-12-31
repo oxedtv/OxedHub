@@ -19,6 +19,7 @@
 --     (Triumphs.lua).
 --   * Winter: a snowman on a snowdrift for Winter Veil, and one built while you
 --     fly (Winter.lua); his page on the main window (SnowmanCard.lua).
+--   * New Year's wishes: the fireworks show that page starts (NewYear.lua).
 --
 -- Nothing runs between gains. A crystal or coin is a frame of plain colour
 -- triangles (corners placed with SetVertexOffset, set once when it is made)
@@ -863,7 +864,7 @@ end
 
 -- /oxvfx [xp | quest | honor | rep | level | gold | rich | death | loot |
 -- mount | spend | achievement | done | craft | boss | key | combo |
--- revive | rank | pvp | round | newyear | snowman | flight]: a burst
+-- revive | rank | pvp | round | newyear | wishes | snowman | flight]: a burst
 -- (or the death swarm) now, module on or off. "snowman mage" dresses him for
 -- that class. /oxspiders lets the spiders
 -- out until it is typed again.
@@ -876,6 +877,10 @@ local function Test(what)
     if Mile and Mile:Test(what) then return end
     if what == "snowman" then
         if OxedHub.ScreenVFX.Winter then OxedHub.ScreenVFX.Winter:Test(rest) end
+        return
+    end
+    if what == "wishes" then
+        if OxedHub.ScreenVFX.NewYear then OxedHub.ScreenVFX.NewYear:Play() end
         return
     end
     if what == "flight" then
@@ -1334,11 +1339,11 @@ loginFrame:SetScript("OnEvent", function(self)
     OxedHub.ModuleAPI:Register({
         id       = "screenvfx",
         name     = "Oxed Screen VFX",
-        version  = "1.6.0",
+        version  = "1.7.0",
         author   = "Oxed",
         category = "character",
         added    = 20261218,
-        updated  = 20261224,
+        updated  = 20261231,
         keywords = { "xp", "experience", "honor", "reputation", "level", "gold", "coins", "money",
                      "spiders", "halloween", "bubbles", "crystals", "effect", "fun",
                      "loot", "mount", "achievement", "confetti", "fireworks", "combo", "kills", "pvp", "new year", "winter", "snowman", "snow", "flight", "resurrection", "boss", "quest", "profession" },

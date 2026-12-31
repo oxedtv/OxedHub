@@ -14,6 +14,8 @@ local print = OxedHub.Print or print
 local L = OxedHub.L
 local C_Timer = OxedHub.Profiler and OxedHub.Profiler:TimerProxy() or C_Timer  -- timers named in /oxprofile
 
+local History = OxedHub.SpellHistory   -- every cast of the last fights, and their window
+
 local DEFAULTS = {
     enabled        = false,  -- off until the player switches it on (see ModuleAPI:Register)
     count          = 8,      -- icons in the row
@@ -31,6 +33,7 @@ local DEFAULTS = {
     fadeOut        = true,   -- hide the row a while after the last spell, out of combat
     fadeAfter      = 8,      -- seconds before it hides
     summary        = true,   -- one line in chat at the end of a fight
+    minimapButton  = true,   -- the icon at the minimap
     locked         = false,  -- unlocked: the row can be dragged
     point = nil, relPoint = nil, x = nil, y = nil,
 }
@@ -38,6 +41,7 @@ local DEFAULTS = {
 local settings          -- OxedHubDB.modules.actiontracker, bound at login
 local running = false
 local optionsWindow
+local minimapIcon         -- ModuleAPI:MinimapButton, made at login
 local frame
 
 local PREFIX = "|cff00ff00OxedHub:|r "
@@ -94,8 +98,28 @@ local function OwnSpell(spellID)
     return false
 end
 
+-- Crafting is no part of a rotation. The cast bar says which casts are crafts;
+-- that is remembered, since the success report comes without it. A craft with
+-- no cast time is known from the recipe book.
+local crafts = {}
+
+local function NoteCraft(spellID)
+    if not spellID or crafts[spellID] then return end
+    local ok, _, _, _, _, _, isTradeSkill, _, _, barSpell = pcall(UnitCastingInfo, "player")
+    -- The bar may be another spell's: an instant pressed while crafting.
+    local craft = ok and Plain(isTradeSkill) == true and Plain(barSpell) == spellID
+    if not craft and not InCombatLockdown() and C_TradeSkillUI and C_TradeSkillUI.GetRecipeInfo then
+        local found, recipe = pcall(C_TradeSkillUI.GetRecipeInfo, spellID)
+        craft = found and type(recipe) == "table" and Plain(recipe.learned) == true
+    end
+    if craft then
+        crafts[spellID] = true
+        History:Forget(spellID)   -- written down before it was known for a craft
+    end
+end
+
 local function Wanted(spellID)
-    if not spellID or IGNORE[spellID] then return false end
+    if not spellID or IGNORE[spellID] or crafts[spellID] then return false end
     if not Texture(spellID) then return false end
     if settings.spellbookOnly and not OwnSpell(spellID) then return false end
     return true
@@ -292,6 +316,7 @@ local function Add(spellID, state)
             if gap >= (settings.gapWarn or 0.3) then fight.longGaps = fight.longGaps + 1 end
         end
     end
+    entry.line = History:Add(spellID, state, gap, now)
     lastActionAt = now
     Show()
     ScheduleFade()
@@ -301,6 +326,7 @@ end
 local function Finish(entry, state)
     if not entry then return end
     entry.state = state
+    History:SetState(entry.line, state)
     if state == "interrupted" and fight then fight.lost = fight.lost + 1 end
     if state == "clipped" and fight then fight.clipped = fight.clipped + 1 end
     Layout()
@@ -315,6 +341,7 @@ end
 local handlers = {}
 
 handlers.UNIT_SPELLCAST_START = function(castGUID, spellID)
+    NoteCraft(spellID)
     if not Wanted(spellID) then return end
     local entry = Add(spellID, "cast")
     currentCast = { guid = castGUID, spellID = spellID, entry = entry }
@@ -332,6 +359,7 @@ handlers.UNIT_SPELLCAST_SUCCEEDED = function(castGUID, spellID)
         UpdateFreeAt()
         return
     end
+    if not currentCast then NoteCraft(spellID) end
     if not Wanted(spellID) then return end
     Add(spellID, "done")
     UpdateFreeAt()
@@ -374,6 +402,7 @@ handlers.UNIT_SPELLCAST_CHANNEL_START = function(castGUID, spellID)
     -- The cast report for this channel may have come first: that icon is it.
     if entry and entry.spellID == spellID and now - entry.at < 0.3 then
         entry.state = "channel"
+        History:SetState(entry.line, "channel")
         Layout()
     else
         entry = Add(spellID, "channel")
@@ -395,10 +424,25 @@ end
 
 local function StartFight()
     fight = { actions = 0, gaps = 0, longGaps = 0, lost = 0, clipped = 0, started = GetTime() }
+    -- The opener went out before the game called it a fight: it counts too.
+    local openers = {}
+    for _, entry in ipairs(entries) do
+        local recent = fight.started - entry.at < 3 or (currentCast and currentCast.entry == entry)
+        if entry.line and not entry.line.fight and recent then table.insert(openers, 1, entry) end
+    end
+    if openers[1] then fight.started = openers[1].at end
+    History:Start(fight.started)
+    for _, entry in ipairs(openers) do
+        fight.actions = fight.actions + 1
+        if entry.state == "interrupted" then fight.lost = fight.lost + 1 end
+        if entry.state == "clipped" then fight.clipped = fight.clipped + 1 end
+        History:AddOpener(entry.line, entry.at)
+    end
 end
 
 local function EndFight()
     if not fight then return end
+    History:Finish()
     local f = fight
     fight = nil
     if not settings.summary or f.actions < 5 then return end
@@ -535,7 +579,11 @@ local function ShowOptions()
             "Out of combat, after the time below. Only while the row is locked.")
         w:AddSlider(settings, "fadeAfter", "Hide after", 3, 30, 1, "%s: %d s")
         w:AddCheckbox(settings, "summary", "Sum up each fight in chat")
-        w:AddNote("A cast you lost is crossed out; a channel cut short is yellow. /oxactions shows the row.")
+        w:AddNote("A cast you lost is crossed out; a channel cut short is yellow. /oxactions opens the history, /oxactions row shows the row, /oxactions s these settings.")
+        w:AddCheckbox(settings, "minimapButton", "Icon at the minimap", nil, function()
+            if minimapIcon then minimapIcon:Apply(running) end
+        end)
+        History:AddOpenButton(w)
         w:SetHeight(-w.cursorY + 24)
         w:HookScript("OnShow", ShowDemo)
         optionsWindow = w
@@ -543,15 +591,49 @@ local function ShowOptions()
     optionsWindow:Show()
 end
 
-SLASH_OXEDACTIONTRACKER1 = "/oxactions"
-SlashCmdList["OXEDACTIONTRACKER"] = function()
+-- Shared by /oxactions and /om rt: the history, "s" the settings, "row" the row.
+local function Command(text)
     if not running then
         print(PREFIX .. L["Action Tracker is switched off: switch it on on the Modules page."])
         return
     end
-    lastActionAt = GetTime()
-    Show()
-    ScheduleFade()
+    local word = (text or ""):lower():match("^%s*(%S*)")
+    if word == "s" or word == "settings" or word == "options" then
+        ShowOptions()
+    elseif word == "lock" or word == "unlock" then
+        settings.locked = word == "lock"
+        Changed()
+        if optionsWindow and optionsWindow:IsShown() then
+            for _, part in ipairs(optionsWindow.checks) do part.Refresh() end
+        end
+    elseif word == "row" then
+        lastActionAt = GetTime()
+        Show()
+        ScheduleFade()
+    else
+        History:Toggle()
+    end
+end
+
+SLASH_OXEDACTIONTRACKER1 = "/oxactions"
+SlashCmdList["OXEDACTIONTRACKER"] = Command
+
+-- /om is the command of the standalone OxedModules addons (Core\Core.lua in
+-- each). The same words work here for a player with only OxedHub; with the
+-- standalone Rotation Tracker installed too, "rt" is its own.
+local function AddShortCommand()
+    OxedModulesCommands = OxedModulesCommands or {}
+    if OxedModulesCommands.rt then return end
+    OxedModulesCommands.rt = { name = "Action Tracker", run = Command }
+    SLASH_OXEDMODULES1 = "/om"
+    SlashCmdList["OXEDMODULES"] = function(text)
+        local short, rest = (text or ""):lower():match("^%s*(%S*)%s*(.*)$")
+        local addon = OxedModulesCommands[short]
+        if addon then return addon.run(rest) end
+        for word, other in pairs(OxedModulesCommands) do
+            print("|cff00ff00OxedHub:|r /om " .. word .. " - " .. other.name)
+        end
+    end
 end
 
 -- ── Registration ────────────────────────────────────────────────────────────
@@ -562,6 +644,8 @@ local function Start()
     wipe(entries)
     currentCast, channel, freeAt, fight = nil, nil, nil, nil
     SetEvents(true)
+    History:Enable(settings, ShowOptions)
+    if minimapIcon then minimapIcon:Apply(true) end
     if InCombatLockdown() then StartFight() end
     -- Unlocked, the row shows at once so it can be placed.
     if not settings.locked then Show() end
@@ -570,6 +654,8 @@ end
 local function Stop()
     running = false
     SetEvents(false)
+    History:Disable()
+    if minimapIcon then minimapIcon:Apply(false) end
     currentCast, channel, fight = nil, nil, nil
     if frame then frame:Hide() end
 end
@@ -580,22 +666,31 @@ loginFrame:SetScript("OnEvent", function(self)
     self:UnregisterEvent("PLAYER_LOGIN")
     BindSettings()
     if not OxedHub.ModuleAPI then return end
+    AddShortCommand()
+    if OxedHub.ModuleAPI.MinimapButton then
+        minimapIcon = OxedHub.ModuleAPI:MinimapButton({
+            key = "ActionTracker", label = L["Spell History"], icon = "Interface\\Icons\\Ability_Rogue_Sprint",
+            config = settings, hint = L["Click to open"],
+            onClick = function() History:Toggle() end,
+        })
+    end
 
     OxedHub.ModuleAPI:Register({
         id       = "actiontracker",
         name     = "Action Tracker",
-        version  = "1.0.0",
+        version  = "1.1.0",
         author   = "Oxed",
         category = "combat",
         added    = 20261206,
-        updated  = 20261206,
+        updated  = 20261228,
         keywords = { "rotation", "spell", "history", "cast", "gcd", "practice", "dummy", "trufigcd" },
-        desc     = "Your last spells in a row, with lost casts and gaps between global cooldowns.",
+        desc     = "Your last spells in a row, and a full history of each fight: lost casts and idle time.",
         icon     = "Interface\\Icons\\Ability_Rogue_Sprint",
 
         defaults = DEFAULTS,
 
         OnOptionsShow = function() ShowOptions() end,
+        OnOpen = function() History:Toggle() end,
 
         OnEnable = function(_, config)
             settings = config

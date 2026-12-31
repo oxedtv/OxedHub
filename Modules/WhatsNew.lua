@@ -70,6 +70,14 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.5.20",
+        lines = {
+            { "NEW", "Happy New Year! From December 31 the snowman's page opens with our greeting and a button that sets off a show over the whole screen: every rocket bursts into a wish, then the seconds are counted and the new year is written in sparks. Escape or a fight ends it. /oxvfx wishes plays it on any day.", "both" },
+            { "NEW", "Action Tracker: a spell history. Every spell you cast is written down with how it went and the idle time before it: your last casts and each of your last 20 fights, cast by cast or summed up by spell, and one button leaves only the mistakes. The Open button on its card, its icon at the minimap or /oxactions opens it, and /oxactions row shows the row.", "both" },
+            { "FIXED", "Action Tracker: crafting stays out of your spells, and the spells you open a fight with count in its summary.", "both" },
+        },
+    },
+    {
         version = "2.5.19",
         lines = {
             { "CHANGED", "AddOn Manager, Gold Stock, Currencies and Reputations have the new look: portrait windows with a parchment page, search on the top bar and a gear for the options. They stay where you drag them.", "both" },

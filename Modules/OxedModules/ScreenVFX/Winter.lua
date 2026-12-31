@@ -806,7 +806,40 @@ local function OnTakeTaxi(slot)
     Wait()
 end
 
--- ── Trying it out ───────────────────────────────────────────────────────────
+-- ── Trying it out, and a visit ──────────────────────────────────────────────
+
+-- On the screen for so many seconds whatever the settings say, then he melts.
+local function Force(seconds)
+    forced = true
+    forcedSerial = forcedSerial + 1
+    local mine = forcedSerial
+    Apply()
+    C_Timer.After(seconds, function()
+        if mine ~= forcedSerial then return end
+        forced, Winter.tryClass = false, nil
+        Apply(true)
+    end)
+end
+
+-- For NewYear.lua: he comes to watch the fireworks, unless he stands there
+-- already or is being built over a flight. True when he came.
+function Winter:Visit(seconds)
+    if not Settings() or forced or flying or Standing() then return false end
+    Force(seconds)
+    return true
+end
+
+function Winter:EndVisit()
+    if not forced then return end
+    forced, self.tryClass = false, nil
+    forcedSerial = forcedSerial + 1
+    Apply(true)
+end
+
+-- A gesture of the one on the screen, if he is there and has nothing to do.
+function Winter:Cheer(name)
+    if man and layer:IsShown() then man:Act(name) end
+end
 
 -- /oxvfx snowman: built anew at once, for a while, module on or off.
 -- /oxvfx snowman mage: dressed for that class.
@@ -814,17 +847,10 @@ function Winter:Test(class)
     if not Settings() then return end
     class = type(class) == "string" and class:gsub("%s", ""):upper() or nil
     self.tryClass = class and OUTFITS[class] and class or nil
-    forced, flying = true, false
+    flying = false
     flightSerial = flightSerial + 1
-    forcedSerial = forcedSerial + 1
-    local mine = forcedSerial
     if man then man:Clear() end
-    Apply()
-    C_Timer.After(TEST_TIME, function()
-        if mine ~= forcedSerial then return end
-        forced, Winter.tryClass = false, nil
-        Apply(true)
-    end)
+    Force(TEST_TIME)
 end
 
 -- /oxvfx flight: a flight of twenty seconds, without leaving the ground.

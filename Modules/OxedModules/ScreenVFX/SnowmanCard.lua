@@ -6,6 +6,10 @@
 -- opens; then the player builds one, a click for each part, and a click on the
 -- finished snowman makes him wave or lift his hat. One button puts him on the
 -- screen and a tick has him built on flights (Winter.lua), the module on or off.
+--
+-- From December 31 the page opens with the New Year's greeting beside him, and
+-- a button that sets off the fireworks (NewYear.lua). Another button swaps the
+-- greeting for the building, and back.
 -- ============================================================================
 
 local addonName, OxedHub = ...
@@ -47,9 +51,64 @@ local function RedButton(card, width, text)
     return b
 end
 
--- Fills `card`, a page of the slider.
-function Card:Fill(card)
+-- The New Year's greeting, over the whole of `card` but his place on the right.
+-- `onBuild` is called by the button that goes to the building.
+local function NewGreeting(card, onBuild)
+    local page = CreateFrame("Frame", nil, card)
+    page:SetAllPoints(card)
+    page:Hide()
+
+    local title = Text(page, "QuestFont_Shadow_Huge", 20, 1, 0.82, 0)
+    title:SetPoint("TOPLEFT", card, "TOPLEFT", 55, -30)
+    title:SetText(L["From our family to yours"])
+
+    local heading = Text(page, "GameFontNormalHuge", 30, 0.62, 0.87, 1, "THICKOUTLINE")
+    heading:SetPoint("TOPLEFT", card, "TOPLEFT", 55, -58)
+    heading:SetPoint("TOPRIGHT", card, "TOPRIGHT", -372, -58)
+
+    local text = Text(page, "GameFontHighlight", 17, 0.22, 0.16, 0.12)
+    text:SetPoint("TOPLEFT", heading, "BOTTOMLEFT", 0, -10)
+    text:SetPoint("TOPRIGHT", heading, "BOTTOMRIGHT", 0, -10)
+    text:SetShadowOffset(0, 0)
+    text:SetText(L["May you find every rare mount, beat every boss in the game and stay strong in life! All the best to you and your family."])
+
+    local sign = Text(page, "QuestFont_Shadow_Huge", 18, 1, 0.82, 0)
+    sign:SetPoint("TOPLEFT", text, "BOTTOMLEFT", 0, -10)
+    sign:SetText(L["The OxedHub team"])
+
+    local launch = RedButton(page, 230, L["Set off the fireworks!"])
+    launch:SetHeight(32)
+    launch:SetPoint("TOPLEFT", sign, "BOTTOMLEFT", 0, -14)
+    launch:SetScript("OnEnter", function(b)
+        GameTooltip:SetOwner(b, "ANCHOR_TOP")
+        GameTooltip:AddLine(L["New Year's wishes"], 1, 0.82, 0)
+        GameTooltip:AddLine(L["Fireworks over the whole screen for about 40 seconds, with sound and a wish in every burst. This window closes for them. Escape or a fight ends the show."], 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    launch:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    launch:SetScript("OnClick", function()
+        VFX.NewYear:Play()
+        -- It would stand in front of them. In a fight nothing started: it stays.
+        if not InCombatLockdown() and OxedHub.UI and OxedHub.UI.HideMainWindow then OxedHub.UI:HideMainWindow() end
+    end)
+
+    local build = RedButton(page, 200, L["Build a snowman"])
+    build:SetPoint("LEFT", launch, "RIGHT", 10, 0)
+    build:SetScript("OnClick", onBuild)
+
+    page:SetScript("OnShow", function()
+        heading:SetText(L["HAPPY NEW YEAR %d!"]:format(VFX.NewYear:Year()))
+    end)
+    return page
+end
+
+-- Fills `slide`, a page of the slider.
+function Card:Fill(slide)
     if self.man then return end
+
+    -- The building: all but the snowman himself.
+    local card = CreateFrame("Frame", nil, slide)
+    card:SetAllPoints(slide)
 
     local title = Text(card, "QuestFont_Shadow_Huge", 20, 1, 0.82, 0)
     title:SetPoint("TOPLEFT", card, "TOPLEFT", 55, -34)
@@ -96,14 +155,33 @@ function Card:Fill(card)
     dressLabel:SetText(L["Dress him as the class I am playing"])
 
     -- He stands on the right, a button over him so he can be clicked.
-    local stage = CreateFrame("Button", nil, card)
-    stage:SetPoint("TOPRIGHT", card, "TOPRIGHT", -45, 0)
-    stage:SetPoint("BOTTOMRIGHT", card, "BOTTOMRIGHT", -45, 0)
+    local stage = CreateFrame("Button", nil, slide)
+    stage:SetPoint("TOPRIGHT", slide, "TOPRIGHT", -45, 0)
+    stage:SetPoint("BOTTOMRIGHT", slide, "BOTTOMRIGHT", -45, 0)
     stage:SetWidth(310)
     local man = Winter:NewMan(stage)
     self.man = man
 
     local step = 0   -- parts the player has added; 0: he is not building
+
+    -- The greeting has the page first, until the player asks for the building.
+    local greeting, back
+    local building = false
+    local function Turn()
+        local NewYear = VFX.NewYear
+        local on = NewYear and NewYear:IsOn() or false
+        if on and not greeting then
+            greeting = NewGreeting(slide, function() building = true; Turn() end)
+            back = RedButton(card, 170, L["New Year's wishes"])
+            back:SetPoint("TOPRIGHT", card, "TOPRIGHT", -372, -28)
+            back:SetScript("OnClick", function() building = false; Turn() end)
+        end
+        if greeting then
+            greeting:SetShown(on and not building)
+            back:SetShown(on)
+        end
+        card:SetShown(building or not on)
+    end
 
     local function Label()
         if step > 0 or man.byHand then
@@ -169,18 +247,20 @@ function Card:Fill(card)
     -- The page's turn in the slider came or went, or the window opened.
     local active = false
     local function Look()
+        Turn()
         Refresh()
         Place()
-        if active and card:IsVisible() then
+        if active and slide:IsVisible() then
             if man.mode then man:Redress() else man:Build() end
         end
     end
-    function card:SetActive(on)
+    function slide:SetActive(on)
         active = on
         if on then Look() end
     end
-    card:SetScript("OnShow", Look)
-    card:SetScript("OnHide", function()
+    slide:SetScript("OnShow", Look)
+    slide:SetScript("OnHide", function()
+        building = false
         man.byHand, step = nil, 0
         man:Clear()
     end)

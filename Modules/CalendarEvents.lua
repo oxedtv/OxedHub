@@ -174,6 +174,9 @@ local function Today()
     return now.month, now.day
 end
 
+-- Month and day, for the New Year's greeting (ScreenVFX\NewYear.lua).
+function Events:Today() return Today() end
+
 local function InRange(month, day, from, to)
     local afterStart = month > from.month or (month == from.month and day >= from.day)
     local beforeEnd  = month < to.month   or (month == to.month   and day <= to.day)
