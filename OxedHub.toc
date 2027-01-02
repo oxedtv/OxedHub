@@ -2,7 +2,7 @@
 ## Title: Oxed Hub
 ## Notes: Unified interface for sounds, animations, emotes, chat messages, and toys based on in-game events
 ## Author: https://customwowaddon.com/
-## Version: 2.5.20
+## Version: 2.5.21
 ## SavedVariables: OxedHubDB, OxMythicLooterDB
 ## SavedVariablesPerCharacter: OxMythicLooterCharDB
 ## OptionalDeps: OxedHub_MemePack, OxedHub_GamingPack, OxedHub_CustomMedia
@@ -261,6 +261,11 @@ Modules\OxedModules\QuestMobs\QuestMobs.lua
 Modules\OxedModules\ObjectGlow\ObjectGlow.lua
 Modules\OxedModules\RollAdvisor\GroupUpgrade.lua
 Modules\OxedModules\RollAdvisor\RollAdvisor.lua
+Modules\OxedModules\GroupFinder\GroupFinderData.lua
+Modules\OxedModules\GroupFinder\GroupFinderChat.lua
+Modules\OxedModules\GroupFinder\GroupFinderList.lua
+Modules\OxedModules\GroupFinder\GroupFinderBrowse.lua
+Modules\OxedModules\GroupFinder\GroupFinderPages.lua
 Modules\OxedModules\GroupFinder\GroupFinder.lua
 Modules\OxedModules\ThanksBuff\ThanksBuff.lua
 Modules\OxedModules\TalentReminder\TalentReminder.lua

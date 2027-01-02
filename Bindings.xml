@@ -26,6 +26,9 @@
     <Binding name="OXEDHUB_HUNTERPETS_TOGGLE" category="OXEDHUB_CATEGORY">
         if OxedHub_HunterPetsToggle then OxedHub_HunterPetsToggle() end
     </Binding>
+    <Binding name="OXEDHUB_GROUPFINDER_TOGGLE" category="OXEDHUB_CATEGORY">
+        if OxedHub_GroupFinderToggle then OxedHub_GroupFinderToggle() end
+    </Binding>
     <Binding name="OXEDHUB_QUESTFOCUS_NEXT" category="OXEDHUB_CATEGORY">
         if OxedHub_QuestFocusNext then OxedHub_QuestFocusNext() end
     </Binding>

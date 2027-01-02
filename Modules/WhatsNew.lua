@@ -70,6 +70,16 @@ local CLIENT_TAGS = {
 -- changed in between.
 WhatsNew.RELEASES = {
     {
+        version = "2.5.21",
+        lines = {
+            { "CHANGED", "Group Finder, rebuilt: one list holds the game's listings and the group posts from your chat channels. Tick your dungeons and your role, and the groups that need you come first, each with one button to join. A second tab finds players for your group the same way.", "forever" },
+            { "NEW", "Group Finder: a new chat post for a dungeon you ticked shows a small card on screen with the button to answer. Posts in Russian are understood too, each character keeps their own dungeons, and the list renews itself as you click. /oxlfg, or a key of your own in Key Bindings.", "forever" },
+            { "NEW", "Dungeon Guide: Find a group on a dungeon's page opens Group Finder on that dungeon.", "forever" },
+            { "NEW", "Buff Reminder: click an icon and the global cooldown runs over the icons, so you see when the next click will work. Timing and group tools in its options turns it off.", "both" },
+            { "CHANGED", "Buff Reminder speaks Russian throughout: every window and button, and the names of buffs, runes and demons on its icons.", "both" },
+        },
+    },
+    {
         version = "2.5.20",
         lines = {
             { "NEW", "Happy New Year! From December 31 the snowman's page opens with our greeting and a button that sets off a show over the whole screen: every rocket bursts into a wish, then the seconds are counted and the new year is written in sparks. Escape or a fight ends it. /oxvfx wishes plays it on any day.", "both" },

@@ -28,6 +28,13 @@ error window, and the line numbers in that report are the fastest way in.
   `ActionHub._private`: set at the end of the file that defines it, taken at
   the top of the file that uses it. Only functions; a local holding state
   stays in the one file that changes it.
+- Group Finder is six files the same way, listed at the top of
+  `GroupFinderData.lua` and joined by `OxedHub.GroupFinder._private`. Its
+  settings reach each file through `Private.OnSettings`, and the files tell
+  each other about changes with `Private.On` / `Private.Tell`.
+- Players update with the game running, and a `/reload` may not load files that
+  are new in the `.toc`. An old file that starts to need new ones returns early
+  when they are missing, as the top of `GroupFinder.lua` does.
 
 ## Traps that have already cost time
 
@@ -108,6 +115,16 @@ combat, and comparing one is an error. Attributes' on-screen box updates in
 combat, so it reads every stat inside `pcall` first and, if any read fails,
 keeps the figures it already shows. Anything new that reads stats in combat
 needs the same guard.
+
+### Cooldown numbers are secret in a fight too
+
+In combat, and between the pulls of a running key, `C_Spell.GetSpellCooldown`
+answers with a secret `startTime` and `duration`, and `SetCooldown` refuses
+those from an addon. `isActive` stays plain: test that one, then hand
+`C_Spell.GetSpellCooldownDuration(spell)` to `SetCooldownFromDurationObject`
+and `Show()` the swipe. For the global cooldown ask the icon's own spell (1.6 s
+or less when the numbers are plain), not the dummy spell 61304, which Forever
+may not have. `BuffReminder.lua` ("The global cooldown") does all of this.
 
 ### Plain unit questions answer with secrets in combat too
 
@@ -281,6 +298,10 @@ Rules that keep this from breaking things:
   translations. Grep the language files for the old text when you change one.
 - Format strings must keep their `%s` / `%d` in the same order, and colour codes
   must stay balanced.
+- A text joined with `..` before it reaches a builder needs the whole joined text
+  as its key; two halves as two keys are never asked for.
+- The letters on Buff Reminder's icons ("Vers", "MH") have keys of their own,
+  `L["Haste (icon)"]`: short words, as about five letters fit.
 
 ## The boss modules
 
@@ -317,6 +338,27 @@ own journal is empty, so bosses and loot come from three places:
   **new** dungeons and raids (the player's own tables). Never edit by hand.
 - AtlasLoot Forever, read at run time while it is installed, for the original
   dungeons. Those lists are OpenSource: copy them into OxedHub.
+
+## Group Finder (Forever)
+
+`Modules\OxedModules\GroupFinder\` puts the game's listings and the group
+posts from chat in one list, with one button per row.
+
+- `C_LFGList.Search`, `CreateListing`, `UpdateListing` and a post to a channel
+  need a real click or key press. Never search from a timer or an event: every
+  click in the window ends in `SearchIfStale()` instead. The clicks that list,
+  delist or post do not, so that one click never makes two such calls.
+- The list never moves under the mouse: new rows wait until it leaves
+  (`Rebuild`). A menu is closed by the game as soon as its owner is hidden, so a
+  row's menu belongs to the list, and the filters stay open under Presets.
+- Chat is read by word lists in English and Russian (`GroupFinderChat.lua`).
+  Try a new word on ordinary lines too ("need Linen Cloth" is no group), and
+  both ways round: "healer LF SFK" is a player, "LF healer SFK" is a group.
+- What goes to other players (posts, whispers) stays English in every language.
+- `hidden` holds players' names and `charPicks` their GUIDs: neither may ever be
+  listed in `SHARE_TABLES`.
+- `OxedHub.GroupFinder:OpenFor(name, mapID)` opens it on one dungeon: from a
+  click, and after asking `IsOn()`. The Dungeon Guide's Find a group does.
 
 ## Sending items to the server
 

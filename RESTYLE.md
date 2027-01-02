@@ -25,7 +25,7 @@ Legend: ✅ done · 🔜 next · ⬜ to do
 |---|---|---|---|---|
 | Dungeon Guide | Forever | OxedHubDungeonGuideWindow | ✅ | ✅ |
 | Hunter Pets | Forever | OxedHubHunterPetsWindow | ✅ (My pet and the beast card still dark) | ✅ |
-| Group Finder | Forever | OxedHubGroupFinderFrame | ✅ (invite popup still dark) | ✅ |
+| Group Finder | Forever | OxedHubGroupFinderFrame | ✅ | ✅ |
 | Leveling Finds | Forever | OxedHubLevelingFindsWindow | ✅ (class menu still dark) | ✅ |
 | Training Reminder | Forever | OxedHubTrainingReminderFrame, …Spellbook | ✅ (card on screen and Train All question still dark) | ✅ |
 

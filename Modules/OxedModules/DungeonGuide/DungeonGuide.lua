@@ -1053,6 +1053,7 @@ end
 local function HideFactButtons()
     window.pinButton:Hide()
     window.guideButton:Hide()
+    window.groupButton:Hide()
 end
 
 -- ── The notes sheet ─────────────────────────────────────────────────────────
@@ -1248,6 +1249,15 @@ local function DrawDungeon(e)
         window.guideButton:SetPoint("LEFT", r1.label, "LEFT", 110, 0)
     end
     window.guideButton:SetShown(e.journalID ~= nil)
+    -- After whichever of the two is there, or after the words "Not known".
+    local last = (e.journalID and window.guideButton) or (e.mg and window.pinButton)
+    window.groupButton:ClearAllPoints()
+    if last then
+        window.groupButton:SetPoint("LEFT", last, "RIGHT", 6, 0)
+    else
+        window.groupButton:SetPoint("LEFT", r1.label, "LEFT", 250, 0)
+    end
+    window.groupButton:SetShown(OxedHub.GroupFinder ~= nil and OxedHub.GroupFinder:IsOn())
     Fact(2, L["About"], e.desc or "")
 
     local needle = SearchText()
@@ -2090,6 +2100,12 @@ local function CreateWindow()
         if view.entry then OpenAdventureGuide(view.entry) end
     end)
     f.guideButton:SetHeight(20)
+    -- The Group Finder module's list, opened on this dungeon. Shown while that
+    -- module is switched on.
+    f.groupButton = RedButton(paper, 130, L["Find a group"], function()
+        if view.entry then OxedHub.GroupFinder:OpenFor(view.entry.name, view.entry.mapID) end
+    end)
+    f.groupButton:SetHeight(20)
 
     -- The notes sheet beside the page: tips and entrance for a dungeon,
     -- tactics and abilities for a boss. Opened and closed with Tactics.

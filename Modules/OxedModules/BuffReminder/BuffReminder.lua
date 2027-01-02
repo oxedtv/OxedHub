@@ -28,6 +28,7 @@
 --     demons) plus Revive Pet; healthstones, low durability and, on a ready
 --     check, Soulwell and Refreshment Table are covered too.
 --   * A ready check shows the full bar for 30 seconds, wherever you are.
+--   * After a click the global cooldown runs over the icons it holds up.
 -- ============================================================================
 
 local addonName, OxedHub = ...
@@ -60,6 +61,7 @@ local DEFAULTS = {
     expiringShare = 25,     -- ...and never more than this percent of the buff's full length
     blessing      = "auto", -- paladin (Forever): the blessing a click gives, or by class
     showUsable    = true,   -- a spell you cannot cast yet is tinted on its icon
+    showGCD       = true,   -- after a click the global cooldown runs over the icons
     groupCheck    = "off",  -- ready check: who lacks what. "off", "lead" or "always"
     groupCheckPoint = "CENTER", groupCheckX = 0, groupCheckY = 260,
     keepAtAH      = true,   -- the shopping list opens at the auction house when something is short
@@ -1013,7 +1015,7 @@ end
 -- One summon icon. With Fel Domination asked for and known, the click casts
 -- it first so the demon arrives at once.
 local function DemonRecord(spellID)
-    local record = SpellRecord(spellID, Data.DEMON_NAMES[spellID])
+    local record = SpellRecord(spellID, OxedHub.T(Data.DEMON_NAMES[spellID]))
     if settings.felDomination and Known(Data.FEL_DOMINATION) and C_Spell and C_Spell.GetSpellName then
         local fel, summon = C_Spell.GetSpellName(Data.FEL_DOMINATION), C_Spell.GetSpellName(spellID)
         if type(fel) == "string" and type(summon) == "string" then
@@ -1033,7 +1035,7 @@ local function EvaluateDemonChoice(entry, specID, out)
     if not current or allowed[current] then return end
     local wanted = {}
     for _, id in ipairs(Data.DEMON_CHOICES) do
-        if allowed[id] then wanted[#wanted + 1] = Data.DEMON_NAMES[id] end
+        if allowed[id] then wanted[#wanted + 1] = OxedHub.T(Data.DEMON_NAMES[id]) end
     end
     for _, id in ipairs(Data.DEMON_CHOICES) do
         if allowed[id] and Known(id) then
@@ -1069,7 +1071,7 @@ local function EvaluatePet(entry, specID, out)
             end
         end
         if #out == before then Add(out, entry, SpellRecord(Data.CALL_PET[1])) end
-        if Known(Data.REVIVE_PET) then Add(out, entry, SpellRecord(Data.REVIVE_PET, "Revive")) end
+        if Known(Data.REVIVE_PET) then Add(out, entry, SpellRecord(Data.REVIVE_PET, OxedHub.T("Revive"))) end
         return
     end
 
@@ -1433,7 +1435,7 @@ local function EvaluateRuneforge(entry, specID, out)
     for _, hand in ipairs({ { 16, "MH" }, { 17, "OH" } }) do
         if (hand[1] == 16 or IsWeapon(17)) and GetInventoryItemID("player", hand[1]) and WeaponEnchantID(hand[1]) ~= wanted then
             Add(out, entry, { texture = SpellTexture(rune and rune.spell or entry.cast), spell = entry.cast,
-                label = hand[2], wrong = rune and rune.name })
+                label = hand[2], wrong = rune and OxedHub.T(rune.name) })
         end
     end
 end
@@ -2259,8 +2261,15 @@ end
 
 
 local function FormatLeft(seconds)
-    if seconds >= 60 then return ("%dm"):format(math.ceil(seconds / 60)) end
-    return ("%ds"):format(math.max(0, math.floor(seconds)))
+    if seconds >= 60 then return (L["%dm"]):format(math.ceil(seconds / 60)) end
+    return (L["%ds"]):format(math.max(0, math.floor(seconds)))
+end
+
+-- The letters on an icon ("Vers", "MH") have room for about five, so a
+-- language gives them keys of their own, L["Haste (icon)"]: its usual word for
+-- Haste would run into the next icon.
+local function TagText(tag)
+    return tag and (rawget(L, tag .. " (icon)") or tag) or ""
 end
 
 local function LabelOf(entry)
@@ -2370,6 +2379,96 @@ local function SetGlow(button, on, r, g, b)
     end
 end
 
+-- ── The global cooldown ─────────────────────────────────────────────────────
+-- After a click it runs over every icon it holds up, not only the clicked one:
+-- that one is often gone half a second later, and the question is when the next
+-- click will work. Casts from the action bars are not shown here, they show
+-- there. Kept in Shared: the combat button in BuffReminderExtras.lua has it too.
+do
+local GCD_LONGEST = 1.6   -- seconds; anything longer is the spell's own cooldown
+local WATCH = 2.5         -- seconds after a click: a cast can wait for the one
+                          -- before it to end, and then runs its own 1.5
+local watchUntil = 0
+local withSwipe = {}      -- the buttons that have one
+
+-- Draws the global cooldown of what a click on `record` uses; false when it
+-- has none now.
+local function Draw(swipe, record)
+    local ok, start, length, rate
+    if record.spell then
+        if not (C_Spell and C_Spell.GetSpellCooldown) then return false end
+        local info
+        ok, info = pcall(C_Spell.GetSpellCooldown, record.spell)
+        if not ok or type(info) ~= "table" then return false end
+        start, length, rate = info.startTime, info.duration, info.modRate
+        if IsSecret(start) or IsSecret(length) then
+            -- ⚠ In a fight, and between pulls of a running key, the numbers are
+            -- secret and SetCooldown refuses them. The swipe takes the game's
+            -- own duration object instead. isActive is never secret.
+            if not info.isActive then return false end
+            local okObject, object = pcall(C_Spell.GetSpellCooldownDuration, record.spell)
+            if not (okObject and object and pcall(swipe.SetCooldownFromDurationObject, swipe, object)) then return false end
+            swipe:Show()
+            return true
+        end
+    elseif record.item then
+        -- Most food and flasks are not held up by it, and the game says so.
+        ok, start, length = pcall((C_Item and C_Item.GetItemCooldown) or (C_Container and C_Container.GetItemCooldown)
+            or GetItemCooldown, record.item)
+        if not ok or IsSecret(start) or IsSecret(length) then return false end
+    end
+    if type(start) ~= "number" or type(length) ~= "number" or length <= 0 or length > GCD_LONGEST then return false end
+    swipe:SetCooldown(start, length, type(rate) == "number" and not IsSecret(rate) and rate or 1)
+    return true
+end
+
+-- button.record says what a click uses (spell, item).
+Shared.PaintGCD = function(button)
+    local record = button.record
+    if not (record and settings.showGCD and GetTime() < watchUntil and Draw(button.gcd, record)) then
+        button.gcd:Clear()
+    end
+end
+
+local function PaintAll()
+    for _, button in ipairs(withSwipe) do
+        if button:IsVisible() then Shared.PaintGCD(button) end
+    end
+end
+
+-- This event comes for every spell there is: it is listened to only for the
+-- moment after a click.
+local watch = CreateFrame("Frame")
+watch:SetScript("OnEvent", function(self)
+    if GetTime() < watchUntil then PaintAll() else self:UnregisterEvent("SPELL_UPDATE_COOLDOWN") end
+end)
+
+Shared.WatchGCD = function()
+    if not settings.showGCD then return end
+    watchUntil = GetTime() + WATCH
+    watch:RegisterEvent("SPELL_UPDATE_COOLDOWN")
+    PaintAll()
+end
+
+-- Gives a button its swipe. Returns a frame that lies above it, for the texts
+-- that have to stay readable while it runs.
+Shared.AddGCD = function(button)
+    local swipe = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
+    swipe:SetAllPoints()
+    swipe:EnableMouse(false)   -- the button under it is the one to click
+    swipe:SetDrawEdge(false)
+    swipe:SetDrawBling(false)
+    swipe:SetHideCountdownNumbers(true)
+    swipe.noCooldownCount = true   -- OmniCC and friends: no numbers here
+    button.gcd = swipe
+    withSwipe[#withSwipe + 1] = button
+    local over = CreateFrame("Frame", nil, button)
+    over:SetAllPoints()
+    over:SetFrameLevel(button:GetFrameLevel() + 3)
+    return over
+end
+end   -- the global cooldown
+
 local function CreateButton(index)
     local button = CreateFrame("Button", nil, bar, "SecureActionButtonTemplate")
     -- Both edges: the secure template acts on press or release depending on
@@ -2387,27 +2486,28 @@ local function CreateButton(index)
     button.icon:SetAllPoints()
     button.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
-    -- Stat or hand on top, H / F badge in the corner, count bottom right,
-    -- pet name or time left under the icon.
-    button.label = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmallOutline")
-    button.label:SetPoint("TOP", button, "TOP", 0, -1)
-
-    button.badge = button:CreateFontString(nil, "OVERLAY", "GameFontGreenSmall")
-    button.badge:SetPoint("BOTTOMLEFT", button, "BOTTOMLEFT", 2, 2)
-
-    button.count = button:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
-    button.count:SetPoint("BOTTOMRIGHT", -2, 2)
-
-    button.under = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    button.under:SetPoint("TOP", button, "BOTTOM", 0, -1)
-    button.under:SetWordWrap(false)   -- long names are cut with "..."
-
     -- The countdown while you eat. It must not catch the mouse: the button
     -- under it is the one to click.
     button.timer = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
     button.timer:SetAllPoints()
     button.timer:EnableMouse(false)
     button.timer:SetDrawEdge(false)
+
+    -- Stat or hand on top, H / F badge in the corner, count bottom right,
+    -- pet name or time left under the icon.
+    local over = Shared.AddGCD(button)
+    button.label = over:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmallOutline")
+    button.label:SetPoint("TOP", button, "TOP", 0, -1)
+
+    button.badge = over:CreateFontString(nil, "OVERLAY", "GameFontGreenSmall")
+    button.badge:SetPoint("BOTTOMLEFT", button, "BOTTOMLEFT", 2, 2)
+
+    button.count = over:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+    button.count:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -2, 2)
+
+    button.under = over:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    button.under:SetPoint("TOP", button, "BOTTOM", 0, -1)
+    button.under:SetWordWrap(false)   -- long names are cut with "..."
 
     button.texts = { button.label, button.badge, button.count, button.under }
     CreateGlow(button)
@@ -2418,7 +2518,11 @@ local function CreateButton(index)
     -- for the left button only, so the right one never casts.
     button:SetScript("PostClick", function(self, mouse, down)
         local record = self.record
-        if not record or down or InCombatLockdown() then return end
+        if not record or InCombatLockdown() then return end
+        -- The cast goes out on the press or on the release, by the player's
+        -- setting, so the global cooldown is looked for after either.
+        if mouse == "LeftButton" and self._actKind then Shared.WatchGCD() end
+        if down then return end
         -- Left: the secure action has run (or there was none); what follows
         -- is bookkeeping, plus the talents / gear switch, which is not secure.
         if mouse == "LeftButton" then
@@ -2591,7 +2695,7 @@ local function PreviewList()
             record.item, record.stack = true, (i % 4 == 0) and 1 or 12
             if entry.check == "flask" then record.label = "Crit" end
         elseif entry.group == "pet" then
-            record.name = "Pet"
+            record.name = OxedHub.T("Pet")
         end
         if i % 4 == 2 then record.timeLeft = 90 + i * 7 end
         list[#list + 1] = record
@@ -2654,7 +2758,7 @@ local function Render(list)
                 for _, text in ipairs(button.texts) do
                     if text.SetTextScale then text:SetTextScale(textScale) end
                 end
-                button.label:SetText(record.label or "")
+                button.label:SetText(TagText(record.label))
                 button.badge:SetText(record.badge or "")
 
                 local number = ""
@@ -2692,6 +2796,8 @@ local function Render(list)
                 end
 
                 SetAction(button, record)
+                button.gcd:SetAlpha(alpha)
+                Shared.PaintGCD(button)   -- another reminder may have moved into this place
                 button:Show()
             else
                 button.record = nil
@@ -2950,7 +3056,7 @@ local function AddButtonRow(w, items)
         local b = CreateFrame("Button", nil, w, "UIPanelButtonTemplate")
         b:SetSize(width, 22)
         b:SetPoint("TOPLEFT", w, "TOPLEFT", 20 + col * (width + 10), w.cursorY - 4)
-        b:SetText(item[1])
+        b:SetText(OxedHub.T(item[1]))
         b:SetScript("OnClick", item[2])
     end
     w.cursorY = w.cursorY - 34
@@ -3364,12 +3470,14 @@ local function BuildClass(API, class)
             label:SetPoint("TOPLEFT", w, "TOPLEFT", 20, w.cursorY - 4)
             label:SetText(OxedHub.T(content.text))
             w.cursorY = w.cursorY - 22
-            for i, id in ipairs(Data.DEMON_CHOICES) do
+            local x = 22
+            for _, id in ipairs(Data.DEMON_CHOICES) do
                 local box = CreateFrame("CheckButton", nil, w, "UICheckButtonTemplate")
                 box:SetSize(22, 22)
-                box:SetPoint("TOPLEFT", w, "TOPLEFT", 22 + (i - 1) * 100, w.cursorY)
+                box:SetPoint("TOPLEFT", w, "TOPLEFT", x, w.cursorY)
                 box.text:SetFontObject("GameFontHighlightSmall")
                 box.text:SetText(OxedHub.T(Data.DEMON_NAMES[id]) or SpellName(id) or (L["Spell "] .. id))
+                x = x + math.max(100, 22 + box.text:GetStringWidth() + 8)
                 box.key, box.id = "demons_" .. content.key, id
                 box:SetScript("OnClick", function(self)
                     settings[self.key][self.id] = self:GetChecked() and true or nil
@@ -3488,6 +3596,8 @@ local function BuildMore(API)
     w:AddNote("A two-minute shout is not running out with a minute left. At 25% it shows for its last 30 seconds, and an hour-long buff still follows the minutes in the main window.")
     w:AddCheckbox(settings, "showUsable", "Tint what you cannot cast yet",
         "Blue without enough mana, grey when a reagent or a soul shard is missing.", MarkDirty)
+    w:AddCheckbox(settings, "showGCD", "Show the global cooldown after a click",
+        "It runs over every icon it holds up, so you see when the next click will work.", MarkDirty)
     Heading(w, L["Group check"])
     w:AddChoice(settings, "groupCheck", "Who lacks what, on a ready check", {
         { value = "off", text = "Off" }, { value = "lead", text = "When you lead or assist" },
@@ -3972,8 +4082,8 @@ loginFrame:SetScript("OnEvent", function(self)
     OxedHub.ModuleAPI:Register({
         id       = "buffreminder",
         name     = "Buff Reminder",
-        version  = "1.15.0",
-        updated  = 20261216.1,  -- Forever ranks and items, group check, shopping list, combat rebuff
+        version  = "1.16.0",
+        updated  = 20270102,    -- the global cooldown on the icons after a click
         author   = "Oxed",
         category = "combat",
         keywords = { "buff", "missing", "food", "flask", "rune", "oil", "pet", "poison", "consumables",

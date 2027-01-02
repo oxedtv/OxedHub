@@ -546,9 +546,14 @@ local function SetUpRebuff()
         rebuff.icon = rebuff:CreateTexture(nil, "ARTWORK")
         rebuff.icon:SetAllPoints()
         rebuff.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-        rebuff.count = rebuff:CreateFontString(nil, "OVERLAY", "NumberFontNormalLarge")
+        local over = Shared.AddGCD(rebuff)
+        rebuff.count = over:CreateFontString(nil, "OVERLAY", "NumberFontNormalLarge")
         rebuff.count:SetPoint("BOTTOMRIGHT", -2, 2)
+        rebuff:SetScript("PostClick", function(_, mouse)
+            if mouse == "LeftButton" then Shared.WatchGCD() end
+        end)
     end
+    rebuff.record = { spell = spell }   -- what the global cooldown is asked about
     local size = Shared.IconSize()
     rebuff:SetSize(size, size)
     rebuff:ClearAllPoints()
